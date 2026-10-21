@@ -1,0 +1,42 @@
+{% extends "velotrack/base.html" %}
+{% load velotrack_filters %}
+
+{% block title %}Поездки — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / Поездки
+</nav>
+{% endblock %}
+
+{% block content %}
+<h1>Поездки и телеметрия</h1>
+<p class="hint">Записей: <strong>{{ ride_rows|length }}</strong></p>
+
+{% if ride_rows %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Дата</th>
+            <th>Райдер</th>
+            <th>Маршрут</th>
+            <th>Длительность</th>
+            <th>Ср. скорость, км/ч</th>
+            <th>Ккал</th>
+            <th>Пульсовая зона</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in ride_rows %}
+            {% include "velotrack/_ride_row.html" with row=row %}
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="empty-state">
+    <p>Поездки отсутствуют.</p>
+    <p class="hint">Зарегистрируйте поездку в CLI-версии проекта (<code>main.py</code>, пункт 4).</p>
+</div>
+{% endif %}
+{% endblock %}

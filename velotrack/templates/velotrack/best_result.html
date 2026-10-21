@@ -1,0 +1,59 @@
+{% extends "velotrack/base.html" %}
+{% load velotrack_filters %}
+
+{% block title %}Рекорд скорости — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / Рекорд скорости
+</nav>
+{% endblock %}
+
+{% block content %}
+<h1>Рекорд средней скорости</h1>
+
+{% if best %}
+<div class="record-card">
+    <p class="record-speed">{{ best.avg_speed_kmh|format_speed }} км/ч</p>
+    <dl class="param-list">
+        <dt>Результат ID</dt>
+        <dd>{{ best.id }}</dd>
+        <dt>Райдер</dt>
+        <dd>{% if best_ride %}{{ best_ride.rider }}{% else %}неизвестен{% endif %}</dd>
+        <dt>Дата поездки</dt>
+        <dd>{% if best_ride %}{{ best_ride.date|ru_date }}{% else %}—{% endif %}</dd>
+        <dt>Длительность</dt>
+        <dd>{% if best_ride %}{{ best_ride.duration_min }} мин{% else %}—{% endif %}</dd>
+        <dt>Маршрут</dt>
+        <dd>
+            {% if best_route %}
+                <a href="{% url 'velotrack:route_detail' best_route.id %}">{{ best_route.title }}</a>
+            {% else %}
+                <span class="missing">маршрут не найден</span>
+            {% endif %}
+        </dd>
+        <dt>Пульсовая зона</dt>
+        <dd><span class="zone">{{ best.hr_zone }}</span></dd>
+        <dt>Пульс (средний / максимальный)</dt>
+        <dd>{{ best.avg_hr }} / {{ best.max_hr }} уд/мин</dd>
+        <dt>Энергозатраты</dt>
+        <dd>{{ best.calories }} ккал</dd>
+    </dl>
+</div>
+
+{% if best_route and best_route.elevation_gain_m > 200 %}
+    <p class="note">Рекорд установлен на рельефном маршруте с набором высоты
+        более 200 м — это сильный результат.</p>
+{% elif best_route %}
+    <p class="note">Рекорд установлен на равнинном маршруте.</p>
+{% endif %}
+
+{% else %}
+<div class="empty-state">
+    <p>Результатов пока нет — нет и рекорда.</p>
+    <p class="hint">Рассчитайте результат поездки в CLI-версии проекта (<code>main.py</code>, пункт 4).</p>
+</div>
+{% endif %}
+
+<p><a class="button" href="{% url 'velotrack:rides' %}">Все поездки</a></p>
+{% endblock %}

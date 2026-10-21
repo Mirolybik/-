@@ -1,0 +1,32 @@
+{% load velotrack_filters %}
+{# Включаемый фрагмент: одна строка поездки. Ожидает переменную row. #}
+<tr>
+    <td>{{ row.ride.id }}</td>
+    <td>{{ row.ride.date|ru_date }}</td>
+    <td>{{ row.ride.rider }}</td>
+    <td>
+        {% if row.route %}
+            <a href="{% url 'velotrack:route_detail' row.route.id %}">{{ row.route.title }}</a>
+        {% else %}
+            <span class="missing">маршрут удалён</span>
+        {% endif %}
+    </td>
+    <td>{{ row.ride.duration_min }} мин</td>
+    <td>
+        {% if row.result %}
+            {{ row.result.avg_speed_kmh|format_speed }}
+        {% else %}
+            <span class="missing">нет данных</span>
+        {% endif %}
+    </td>
+    <td>
+        {% if row.result %}{{ row.result.calories }}{% else %}<span class="missing">—</span>{% endif %}
+    </td>
+    <td>
+        {% if row.result %}
+            <span class="zone">{{ row.result.hr_zone }}</span>
+        {% else %}
+            <span class="missing">—</span>
+        {% endif %}
+    </td>
+</tr>

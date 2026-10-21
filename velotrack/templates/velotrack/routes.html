@@ -1,0 +1,51 @@
+{% extends "velotrack/base.html" %}
+{% load velotrack_filters %}
+
+{% block title %}Маршруты — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / Маршруты
+</nav>
+{% endblock %}
+
+{% block content %}
+<h1>Маршруты</h1>
+<p class="hint">Всего маршрутов: <strong>{{ routes|length }}</strong>. Сортировка по дистанции.</p>
+
+{% if routes %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Название</th>
+            <th>Дистанция, км</th>
+            <th>Набор высоты, м</th>
+            <th>Покрытие</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for route in routes %}
+        <tr>
+            <td>{{ route.id }}</td>
+            <td>
+                <a href="{% url 'velotrack:route_detail' route.id %}">{{ route.title }}</a>
+            </td>
+            <td>{{ route.distance_km|floatformat:1 }}</td>
+            <td>{{ route.elevation_gain_m }}</td>
+            <td>
+                <span class="badge badge-{{ route.surface|surface_slug }}">{{ route.surface }}</span>
+            </td>
+            <td><a class="link-more" href="{% url 'velotrack:route_detail' route.id %}">детали</a></td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="empty-state">
+    <p>Маршруты не найдены.</p>
+    <p class="hint">Добавьте маршрут через CLI-меню (<code>main.py</code>), данные подхватятся автоматически.</p>
+</div>
+{% endif %}
+{% endblock %}

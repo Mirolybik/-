@@ -1,0 +1,71 @@
+{% extends "velotrack/base.html" %}
+{% load static %}
+{% load velotrack_filters %}
+
+{% block title %}{{ route.title }} — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> /
+    <a href="{% url 'velotrack:routes' %}">Маршруты</a> /
+    {{ route.title }}
+</nav>
+{% endblock %}
+
+{% block content %}
+<h1>{{ route.title }}</h1>
+
+<div class="detail-grid">
+    <div class="panel">
+        <h2>Параметры маршрута</h2>
+        <dl class="param-list">
+            <dt>ID</dt>
+            <dd>{{ route.id }}</dd>
+            <dt>Дистанция</dt>
+            <dd>{{ route.distance_km|floatformat:1 }} км</dd>
+            <dt>Набор высоты</dt>
+            <dd>{{ route.elevation_gain_m }} м</dd>
+            <dt>Покрытие</dt>
+            <dd><span class="badge badge-{{ route.surface|surface_slug }}">{{ route.surface }}</span></dd>
+            <dt>Средний уклон</dt>
+            <dd>{{ route.elevation_gain_m|format_speed }} м на 1 км</dd>
+        </dl>
+    </div>
+
+    <div class="panel">
+        <h2>Схема</h2>
+        <img src="{% static 'velotrack/img/route.svg' %}"
+             alt="Схема маршрута {{ route.title }}" class="route-map">
+        <p class="hint">Схематичное изображение, статический файл проекта.</p>
+    </div>
+</div>
+
+<section class="panel">
+    <h2>Поездки по этому маршруту</h2>
+    {% if route_rides %}
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Дата</th>
+                <th>Райдер</th>
+                <th>Маршрут</th>
+                <th>Длительность</th>
+                <th>Ср. скорость, км/ч</th>
+                <th>Ккал</th>
+                <th>Пульсовая зона</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in route_rides %}
+                {% include "velotrack/_ride_row.html" with row=row %}
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+        <p class="empty">По этому маршруту ещё не зарегистрировано ни одной поездки.</p>
+    {% endif %}
+</section>
+
+<p><a class="button" href="{% url 'velotrack:routes' %}">← Ко всем маршрутам</a></p>
+{% endblock %}

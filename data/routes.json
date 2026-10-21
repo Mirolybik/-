@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1,
+    "title": "Крылатские холмы (Большое кольцо)",
+    "distance_km": 13.6,
+    "elevation_gain_m": 240,
+    "surface": "Асфальт"
+  },
+  {
+    "id": 2,
+    "title": "Набережные Москвы-реки",
+    "distance_km": 32.0,
+    "elevation_gain_m": 45,
+    "surface": "Асфальт"
+  }
+]

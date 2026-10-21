@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 *)",
+      "Bash(.venv/bin/python *)",
+      "Bash(git config *)",
+      "Bash(.venv/bin/django-admin *)",
+      "Bash(cd *)",
+      "Bash(echo *)",
+      "Bash(tail *)",
+      "Bash(import *)",
+      "Bash(os.environ.setdefault)",
+      "Bash(django.setup)",
+      "Bash(from *)",
+      "Bash(c *)",
+      "Bash(r *)",
+      "Bash(url)",
+      "Bash(html *)",
+      "Bash(chars\"))",
+      "Bash(assert *)",
+      "Bash(print)",
+      "Bash(\"/rides/\")",
+      "Bash(.content.decode)",
+      "Bash(body *)",
+      "Bash(1].split)",
+      "Bash(py)",
+      "Bash(.venv/bin/flake8 *)",
+      "Bash(git init *)",
+      "Bash(git add *)"
+    ]
+  },
+  "$version": 4
+}

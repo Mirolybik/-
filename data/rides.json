@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1,
+    "route_id": 1,
+    "date": "2026-09-15",
+    "duration_min": 35,
+    "rider": "Иван М."
+  },
+  {
+    "id": 2,
+    "route_id": 2,
+    "date": "2026-09-18",
+    "duration_min": 75,
+    "rider": "Иван М."
+  }
+]

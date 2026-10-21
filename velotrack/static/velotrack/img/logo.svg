@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Логотип VeloTrack</title>
+  <circle cx="32" cy="32" r="30" fill="#2f6fb5"/>
+  <circle cx="20" cy="48" r="7" fill="#ffffff"/>
+  <circle cx="44" cy="48" r="7" fill="#ffffff"/>
+  <circle cx="20" cy="48" r="3" fill="#2f6fb5"/>
+  <circle cx="44" cy="48" r="3" fill="#2f6fb5"/>
+  <path d="M22 30 L29 30 L32 40 L23 40 Z" fill="#e0a72d"/>
+  <path d="M34 24 L44 24 L46 34 L36 34 Z" fill="#e0a72d"/>
+  <line x1="29" y1="30" x2="36" y2="34" stroke="#ffffff" stroke-width="3"/>
+  <line x1="24" y1="42" x2="40" y2="42" stroke="#ffffff" stroke-width="3"/>
+</svg>

@@ -1,0 +1,48 @@
+{% extends "velotrack/base.html" %}
+{% load velotrack_filters %}
+
+{% block title %}Главная — VeloTrack{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <h1>Система мониторинга велопоездок</h1>
+    <p>VeloTrack собирает данные о маршрутах, заездах и телеметрии пульса.
+       Источник данных — JSON-файлы проекта.</p>
+</section>
+
+<section class="stats">
+    <div class="stat-card">
+        <span class="stat-value">{{ routes_count }}</span>
+        <span class="stat-label">маршрутов</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-value">{{ rides_count }}</span>
+        <span class="stat-label">поездок</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-value">{{ results_count }}</span>
+        <span class="stat-label">результатов</span>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Рекорд скорости</h2>
+    {% if best %}
+        <p class="record-speed">{{ best.avg_speed_kmh|format_speed }} км/ч</p>
+        {% if best_ride %}
+            <p>Райдер: <strong>{{ best_ride.rider }}</strong>,
+               дата: {{ best_ride.date|ru_date }}</p>
+            {% if best_route %}
+                <p>Маршрут:
+                    <a href="{% url 'velotrack:route_detail' best_route.id %}">{{ best_route.title }}</a>
+                </p>
+            {% endif %}
+        {% else %}
+            <p>Поездка для этого результата отсутствует в базе.</p>
+        {% endif %}
+        <p><a class="button" href="{% url 'velotrack:best' %}">Подробнее о рекорде</a></p>
+    {% else %}
+        <p class="empty">Результатов пока нет. Зарегистрируйте поездку в CLI-версии проекта.</p>
+    {% endif %}
+</section>
+{% endblock %}

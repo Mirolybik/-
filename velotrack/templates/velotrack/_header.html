@@ -1,0 +1,25 @@
+{% load static %}
+<header class="site-header">
+    <div class="container header-inner">
+        <a class="brand" href="{% url 'velotrack:index' %}">
+            <img src="{% static 'velotrack/img/logo.svg' %}" alt="Логотип VeloTrack" class="brand-logo">
+            <span class="brand-text">
+                <strong>VeloTrack</strong>
+                <small>мониторинг велопоездок</small>
+            </span>
+        </a>
+
+        {% with current=request.resolver_match.url_name %}
+        <nav class="main-nav">
+            <a href="{% url 'velotrack:index' %}"
+               class="{% if current == 'index' %}active{% endif %}">Главная</a>
+            <a href="{% url 'velotrack:routes' %}"
+               class="{% if current == 'routes' or current == 'route_detail' %}active{% endif %}">Маршруты</a>
+            <a href="{% url 'velotrack:rides' %}"
+               class="{% if current == 'rides' %}active{% endif %}">Поездки</a>
+            <a href="{% url 'velotrack:best' %}"
+               class="{% if current == 'best' %}active{% endif %}">Рекорд</a>
+        </nav>
+        {% endwith %}
+    </div>
+</header>
