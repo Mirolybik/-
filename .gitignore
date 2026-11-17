@@ -3,3 +3,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 db.sqlite3
+staticfiles/
+.env
+*.log

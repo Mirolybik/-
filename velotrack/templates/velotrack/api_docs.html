@@ -1,0 +1,55 @@
+{% extends "velotrack/base.html" %}
+
+{% block title %}REST API — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / REST API
+</nav>
+{% endblock %}
+
+{% block content %}
+<h1>REST API VeloTrack</h1>
+<p class="hint">
+    Базовый адрес: <code>/api/v1/</code>.
+    Чтение доступно без авторизации. Для создания, изменения и удаления данных
+    используется HTTP Basic. Удаление маршрутов доступно только staff-пользователю.
+</p>
+
+<section class="panel">
+    <h2>Эндпоинты</h2>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Метод</th>
+                <th>Путь</th>
+                <th>Описание</th>
+                <th>Авторизация</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for endpoint in endpoints %}
+            <tr>
+                <td><code>{{ endpoint.method }}</code></td>
+                <td><code>{{ endpoint.path }}</code></td>
+                <td>{{ endpoint.description }}</td>
+                <td>{{ endpoint.auth }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
+
+<section class="panel">
+    <h2>Примеры</h2>
+    <p>Получить список маршрутов:</p>
+    <pre><code>curl http://127.0.0.1:8001/api/v1/routes/</code></pre>
+    <p>Создать поездку с автоматическим расчётом результата:</p>
+    <pre><code>curl -u admin:password -X POST http://127.0.0.1:8001/api/v1/rides/ \
+  -H "Content-Type: application/json" \
+  -d '{"route_id": 1, "rider": "Иван М.", "date": "2026-09-20", \
+       "duration_min": 45, "avg_hr": 155, "max_hr": 180}'</code></pre>
+    <p>Открытая спецификация:</p>
+    <p><a class="button" href="{{ schema_url }}">OpenAPI 3.0 JSON</a></p>
+</section>
+{% endblock %}

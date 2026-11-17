@@ -1,0 +1,30 @@
+[Unit]
+Description=VeloTrack Gunicorn service
+Documentation=file:///srv/velotrack/README.md
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=velotrack
+Group=velotrack
+WorkingDirectory=/srv/velotrack
+EnvironmentFile=/etc/velotrack.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/srv/velotrack/.venv/bin/gunicorn \
+    --config /srv/velotrack/deploy/gunicorn.conf.py \
+    velotrack_project.wsgi:application
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/velotrack/staticfiles
+
+[Install]
+WantedBy=multi-user.target

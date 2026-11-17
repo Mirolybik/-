@@ -19,7 +19,21 @@
                class="{% if current == 'rides' %}active{% endif %}">Поездки</a>
             <a href="{% url 'velotrack:best' %}"
                class="{% if current == 'best' %}active{% endif %}">Рекорд</a>
+            <a href="{% url 'api:docs' %}"
+               class="{% if current == 'docs' %}active{% endif %}">API</a>
         </nav>
         {% endwith %}
+
+        <div class="auth-nav">
+            {% if request.user.is_authenticated %}
+                <span class="nav-user">{{ request.user.username }}</span>
+                <form method="post" action="{% url 'logout' %}">
+                    {% csrf_token %}
+                    <button class="link-button" type="submit">Выйти</button>
+                </form>
+            {% else %}
+                <a href="{% url 'login' %}">Вход</a>
+            {% endif %}
+        </div>
     </div>
 </header>

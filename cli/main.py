@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from results import (
     add_result,
     get_best_speed_result,
@@ -17,9 +19,10 @@ from routes import (
 from storage import load_data, save_data
 from utils import input_date_iso, input_float, input_int
 
-ROUTES_FILE = "data/routes.json"
-RIDES_FILE = "data/rides.json"
-RESULTS_FILE = "data/results.json"
+BASE_DIR = Path(__file__).resolve().parent
+ROUTES_FILE = str(BASE_DIR / "data" / "routes.json")
+RIDES_FILE = str(BASE_DIR / "data" / "rides.json")
+RESULTS_FILE = str(BASE_DIR / "data" / "results.json")
 
 
 def show_routes(routes: list) -> None:
@@ -162,6 +165,10 @@ def main() -> None:
             save_data(RIDES_FILE, rides)
             save_data(RESULTS_FILE, results)
             print("\nДанные сохранены. Завершение работы.")
+            print(
+                "Для веб-версии из корня проекта выполните: "
+                "python manage.py import_json --clear"
+            )
             break
 
         else:

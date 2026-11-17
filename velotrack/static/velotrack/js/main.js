@@ -25,3 +25,28 @@ document.addEventListener('DOMContentLoaded', function () {
         table.setAttribute('data-rows', count);
     });
 });
+
+/* VeloTrack: проверка доступности REST API из браузера. */
+document.addEventListener('DOMContentLoaded', function () {
+    var status = document.querySelector('[data-api-health]');
+    if (!status) {
+        return;
+    }
+    var value = status.querySelector('.api-status-value');
+    var url = status.getAttribute('data-api-url') || '/api/v1/health/';
+
+    fetch(url, {headers: {'Accept': 'application/json'}})
+        .then(function (response) {
+            return response.json().then(function (data) {
+                return {ok: response.ok, data: data};
+            });
+        })
+        .then(function (result) {
+            value.textContent = result.ok ? 'доступен' : 'ошибка';
+            status.classList.add(result.ok ? 'is-ok' : 'is-error');
+        })
+        .catch(function () {
+            value.textContent = 'недоступен';
+            status.classList.add('is-error');
+        });
+});

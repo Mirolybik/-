@@ -5,9 +5,13 @@ from . import views
 app_name = "velotrack"
 
 urlpatterns = [
-    path("", views.index, name="index"),
-    path("routes/", views.routes_list, name="routes"),
-    path("routes/<int:route_id>/", views.route_detail, name="route_detail"),
-    path("rides/", views.rides_list, name="rides"),
-    path("best/", views.best_result, name="best"),
+    path("", views.IndexView.as_view(), name="index"),
+    path("routes/", views.RouteListView.as_view(), name="routes"),
+    path(
+        "routes/<int:route_id>/",
+        views.RouteDetailView.as_view(),
+        name="route_detail",
+    ),
+    path("rides/", views.RideListView.as_view(), name="rides"),
+    path("best/", views.BestResultView.as_view(), name="best"),
 ]

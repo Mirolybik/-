@@ -1,93 +1,112 @@
-from django.http import Http404
-from django.shortcuts import render
+"""Страницы веб-части VeloTrack.
 
-from results import get_best_speed_result, get_result_by_ride_id
-from rides import get_ride_by_id
-from routes import get_route_by_id, sort_routes_by_distance
-from storage import load_data
+Все данные читаются из базы через Django ORM. Шаблоны и именованные
+URL сохранены совместимыми с предыдущей версией проекта.
+"""
 
-ROUTES_FILE = "data/routes.json"
-RIDES_FILE = "data/rides.json"
-RESULTS_FILE = "data/results.json"
+import logging
 
+from django.db import connection
+from django.http import JsonResponse
+from django.views.generic import DetailView, ListView, TemplateView, View
 
-def _load_all() -> tuple[list, list, list]:
-    """Загружает маршруты, поездки и результаты из JSON-файлов."""
-    return (
-        load_data(ROUTES_FILE),
-        load_data(RIDES_FILE),
-        load_data(RESULTS_FILE),
-    )
+from .models import Ride, Route
+from .services import DashboardService, ResultService, RideService
+
+logger = logging.getLogger(__name__)
 
 
-def _decorate_rides(rides: list, routes: list, results: list) -> list[dict]:
-    """Собирает поездку вместе с маршрутом и результатом для шаблона."""
-    decorated = []
-    for ride in rides:
-        route = get_route_by_id(routes, ride["route_id"])
-        result = get_result_by_ride_id(results, ride["id"])
-        decorated.append({
-            "ride": ride,
-            "route": route,
-            "result": result,
-        })
-    return decorated
+class RecordContextMixin:
+    """Добавляет в контекст лучший результат и связанные с ним объекты."""
+
+    def get_record_context(self) -> dict:
+        best = ResultService.best()
+        best_ride = best.ride if best else None
+        best_route = best_ride.route if best_ride else None
+        return {
+            "best": best,
+            "best_ride": best_ride,
+            "best_route": best_route,
+        }
 
 
-def index(request):
-    routes, rides, results = _load_all()
-    best = get_best_speed_result(results)
-    best_ride = get_ride_by_id(rides, best["ride_id"]) if best else None
-    best_route = (
-        get_route_by_id(routes, best_ride["route_id"]) if best_ride else None
-    )
-    return render(request, "velotrack/index.html", {
-        "routes_count": len(routes),
-        "rides_count": len(rides),
-        "results_count": len(results),
-        "best": best,
-        "best_ride": best_ride,
-        "best_route": best_route,
-    })
+class IndexView(RecordContextMixin, TemplateView):
+    template_name = "velotrack/index.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(DashboardService.stats())
+        context.update(self.get_record_context())
+        return context
 
 
-def routes_list(request):
-    routes, _, _ = _load_all()
-    return render(request, "velotrack/routes.html", {
-        "routes": sort_routes_by_distance(routes),
-    })
+class RouteListView(ListView):
+    model = Route
+    template_name = "velotrack/routes.html"
+    context_object_name = "routes"
+
+    def get_queryset(self):
+        return Route.objects.order_by("distance_km", "id")
 
 
-def route_detail(request, route_id: int):
-    routes, rides, results = _load_all()
-    route = get_route_by_id(routes, route_id)
-    if route is None:
-        raise Http404(f"Маршрут с ID {route_id} не найден")
-    ride_rows = _decorate_rides(rides, routes, results)
-    route_rides = [row for row in ride_rows if row["ride"]["route_id"] == route_id]
-    return render(request, "velotrack/route_detail.html", {
-        "route": route,
-        "route_rides": route_rides,
-    })
+class RouteDetailView(DetailView):
+    model = Route
+    template_name = "velotrack/route_detail.html"
+    context_object_name = "route"
+    pk_url_kwarg = "route_id"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        rides = (
+            Ride.objects.filter(route=self.object)
+            .select_related("route", "result")
+            .order_by("-date", "-id")
+        )
+        context["route_rides"] = RideService.decorate(rides)
+        return context
 
 
-def rides_list(request):
-    routes, rides, results = _load_all()
-    ride_rows = _decorate_rides(rides, routes, results)
-    return render(request, "velotrack/rides.html", {
-        "ride_rows": ride_rows,
-    })
+class RideListView(ListView):
+    model = Ride
+    template_name = "velotrack/rides.html"
+    context_object_name = "ride_rows"
+
+    def get_queryset(self):
+        return (
+            Ride.objects.select_related("route", "result", "created_by")
+            .order_by("-date", "-id")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["ride_rows"] = RideService.decorate(self.object_list)
+        return context
 
 
-def best_result(request):
-    routes, rides, results = _load_all()
-    best = get_best_speed_result(results)
-    best_ride = get_ride_by_id(rides, best["ride_id"]) if best else None
-    best_route = (
-        get_route_by_id(routes, best_ride["route_id"]) if best_ride else None
-    )
-    return render(request, "velotrack/best_result.html", {
-        "best": best,
-        "best_ride": best_ride,
-        "best_route": best_route,
-    })
+class BestResultView(RecordContextMixin, TemplateView):
+    template_name = "velotrack/best_result.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(self.get_record_context())
+        return context
+
+
+class HealthView(View):
+    """Healthcheck для Docker/Nginx/систем мониторинга."""
+
+    def get(self, request):
+        database_ok = True
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        except Exception:  # noqa: BLE001 - healthcheck должен вернуть статус
+            logger.exception("Healthcheck: база данных недоступна")
+            database_ok = False
+        payload = {
+            "status": "ok" if database_ok else "error",
+            "database": "ok" if database_ok else "error",
+            "version": "1.0.0",
+        }
+        return JsonResponse(payload, status=200 if database_ok else 503)
