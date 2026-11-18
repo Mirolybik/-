@@ -1,0 +1,20 @@
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="pagination" aria-label="Навигация по страницам">
+    {% if page_obj.has_previous %}
+    <a class="pagination-link" href="{% querystring page=page_obj.previous_page_number %}">← Назад</a>
+    {% else %}
+    <span class="pagination-link is-disabled">← Назад</span>
+    {% endif %}
+
+    <span class="pagination-info">
+        Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}
+        (всего {{ page_obj.paginator.count }})
+    </span>
+
+    {% if page_obj.has_next %}
+    <a class="pagination-link" href="{% querystring page=page_obj.next_page_number %}">Вперёд →</a>
+    {% else %}
+    <span class="pagination-link is-disabled">Вперёд →</span>
+    {% endif %}
+</nav>
+{% endif %}

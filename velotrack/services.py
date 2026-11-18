@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+from django.db.models import Count
+
 from .calculations import RideCalculator
 from .models import Result, Ride, Route
 
@@ -84,8 +86,9 @@ class DashboardService:
 
     @staticmethod
     def stats() -> dict:
-        return {
-            "routes_count": Route.objects.count(),
-            "rides_count": Ride.objects.count(),
-            "results_count": Result.objects.count(),
-        }
+        """Сводные счётчики одним aggregate-запросом."""
+        return Route.objects.aggregate(
+            routes_count=Count("id", distinct=True),
+            rides_count=Count("rides", distinct=True),
+            results_count=Count("rides__result", distinct=True),
+        )

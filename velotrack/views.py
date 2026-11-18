@@ -5,15 +5,46 @@ URL сохранены совместимыми с предыдущей верс
 """
 
 import logging
+from decimal import Decimal, InvalidOperation
 
+from django.core.paginator import Paginator
 from django.db import connection
+from django.db.models import Avg, Count, F
 from django.http import JsonResponse
+from django.shortcuts import get_object_or_404
 from django.views.generic import DetailView, ListView, TemplateView, View
 
 from .models import Ride, Route
 from .services import DashboardService, ResultService, RideService
 
 logger = logging.getLogger(__name__)
+
+
+class SafePaginationMixin:
+    """Пагинация через Paginator.get_page().
+
+    В отличие от стандартного ListView, нечисловой или выходящий за границы
+    номер страницы не даёт 404: возвращается первая или последняя страница.
+    """
+
+    page_kwarg = "page"
+
+    def paginate_queryset(self, queryset, page_size):
+        paginator = Paginator(
+            queryset,
+            page_size,
+            orphans=self.get_paginate_orphans(),
+            allow_empty_first_page=self.get_allow_empty(),
+        )
+        page_obj = paginator.get_page(
+            self.request.GET.get(self.page_kwarg, 1)
+        )
+        return (
+            paginator,
+            page_obj,
+            page_obj.object_list,
+            page_obj.has_other_pages(),
+        )
 
 
 class RecordContextMixin:
@@ -40,13 +71,94 @@ class IndexView(RecordContextMixin, TemplateView):
         return context
 
 
-class RouteListView(ListView):
+class RouteListView(SafePaginationMixin, ListView):
     model = Route
     template_name = "velotrack/routes.html"
     context_object_name = "routes"
+    paginate_by = 5
+
+    ORDERING_FIELDS = {
+        "distance_km": "дистанции",
+        "elevation_gain_m": "набору высоты",
+        "title": "названию",
+        "rides_count": "количеству поездок",
+        "avg_speed": "средней скорости",
+    }
 
     def get_queryset(self):
-        return Route.objects.order_by("distance_km", "id")
+        queryset = Route.objects.annotate(
+            rides_count=Count("rides", distinct=True),
+            avg_speed=Avg("rides__result__avg_speed_kmh"),
+            climb_per_km=F("elevation_gain_m") / F("distance_km"),
+        )
+        self.filter_errors = []
+
+        surface = self.request.GET.get("surface", "").strip()
+        if surface:
+            if surface in set(Route.Surface.values):
+                queryset = queryset.filter(surface=surface)
+            else:
+                self.filter_errors.append("Неизвестный тип покрытия.")
+
+        search = self.request.GET.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(title__icontains=search)
+
+        for param, lookup in (
+            ("min_distance", "distance_km__gte"),
+            ("max_distance", "distance_km__lte"),
+        ):
+            raw = self.request.GET.get(param, "").strip()
+            if not raw:
+                continue
+            try:
+                value = Decimal(raw.replace(",", "."))
+                if not value.is_finite() or value < 0:
+                    raise InvalidOperation
+            except (InvalidOperation, ValueError):
+                self.filter_errors.append(
+                    "Дистанция должна быть неотрицательным числом."
+                )
+                continue
+            queryset = queryset.filter(**{lookup: value})
+
+        if self.request.GET.get("without_rides") == "1":
+            # exclude() оставляет маршруты, у которых нет ни одной поездки.
+            queryset = queryset.exclude(rides__isnull=False)
+
+        ordering = self._get_ordering()
+        return queryset.order_by(ordering, "id")
+
+    def _get_ordering(self) -> str:
+        ordering = self.request.GET.get("ordering", "distance_km").strip()
+        field = ordering[1:] if ordering.startswith("-") else ordering
+        if field not in self.ORDERING_FIELDS:
+            self.filter_errors.append("Неизвестное поле сортировки.")
+            return "distance_km"
+        return ordering
+
+    def _ordering_choices(self) -> list[tuple[str, str]]:
+        """Пары «значение для GET — подпись» для обоих направлений."""
+        choices = []
+        for field, label in self.ORDERING_FIELDS.items():
+            choices.append((field, f"{label} ↑"))
+            choices.append((f"-{field}", f"{label} ↓"))
+        return choices
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({
+            "filter_error": " ".join(self.filter_errors),
+            "search": self.request.GET.get("search", ""),
+            "surface": self.request.GET.get("surface", ""),
+            "min_distance": self.request.GET.get("min_distance", ""),
+            "max_distance": self.request.GET.get("max_distance", ""),
+            "without_rides": self.request.GET.get("without_rides") == "1",
+            "ordering": self.request.GET.get("ordering", "distance_km"),
+            "surface_choices": Route.Surface.choices,
+            "ordering_choices": self._ordering_choices(),
+        })
+        return context
 
 
 class RouteDetailView(DetailView):
@@ -54,6 +166,9 @@ class RouteDetailView(DetailView):
     template_name = "velotrack/route_detail.html"
     context_object_name = "route"
     pk_url_kwarg = "route_id"
+
+    def get_object(self, queryset=None):
+        return get_object_or_404(Route, pk=self.kwargs["route_id"])
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -66,20 +181,129 @@ class RouteDetailView(DetailView):
         return context
 
 
-class RideListView(ListView):
+class RideListView(SafePaginationMixin, ListView):
     model = Ride
     template_name = "velotrack/rides.html"
     context_object_name = "ride_rows"
+    paginate_by = 10
+
+    ORDERING_FIELDS = {
+        "date": "дате",
+        "duration_min": "длительности",
+        "rider": "райдеру",
+        "route__title": "маршруту",
+        "result__avg_speed_kmh": "средней скорости",
+    }
 
     def get_queryset(self):
-        return (
-            Ride.objects.select_related("route", "result", "created_by")
-            .order_by("-date", "-id")
+        queryset = Ride.objects.select_related(
+            "route", "result", "created_by"
         )
+        self.filter_errors = []
+
+        rider = self.request.GET.get("rider", "").strip()
+        if rider:
+            queryset = queryset.filter(rider__icontains=rider)
+
+        route_id = self.request.GET.get("route", "").strip()
+        if route_id:
+            try:
+                route_id = int(route_id)
+                if route_id < 1:
+                    raise ValueError
+            except ValueError:
+                self.filter_errors.append(
+                    "Маршрут должен быть указан целым положительным числом."
+                )
+            else:
+                queryset = queryset.filter(route_id=route_id)
+
+        date_from = self._parse_filter_date("date_from")
+        if date_from is not None:
+            queryset = queryset.filter(date__gte=date_from)
+
+        date_to = self._parse_filter_date("date_to")
+        if date_to is not None:
+            queryset = queryset.filter(date__lte=date_to)
+
+        has_result = self.request.GET.get("has_result", "").strip()
+        if has_result == "yes":
+            # exclude() убирает поездки без результата.
+            queryset = queryset.exclude(result__isnull=True)
+        elif has_result == "no":
+            queryset = queryset.filter(result__isnull=True)
+        elif has_result:
+            self.filter_errors.append("Неизвестный фильтр по результату.")
+
+        min_speed = self._parse_min_speed()
+        if min_speed is not None:
+            # Фильтрация по полю связанной модели Ride -> Result.
+            queryset = queryset.filter(
+                result__avg_speed_kmh__gte=min_speed
+            )
+
+        ordering = self._get_ordering()
+        return queryset.order_by(ordering, "id")
+
+    def _parse_filter_date(self, name: str):
+        from datetime import date
+
+        raw = self.request.GET.get(name, "").strip()
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            self.filter_errors.append(
+                "Дата должна быть в формате ГГГГ-ММ-ДД."
+            )
+            return None
+
+    def _parse_min_speed(self):
+        raw = self.request.GET.get("min_speed", "").strip()
+        if not raw:
+            return None
+        try:
+            value = Decimal(raw.replace(",", "."))
+            if not value.is_finite() or value < 0:
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            self.filter_errors.append(
+                "Минимальная скорость должна быть неотрицательным числом."
+            )
+            return None
+        return value
+
+    def _get_ordering(self) -> str:
+        ordering = self.request.GET.get("ordering", "-date").strip()
+        field = ordering[1:] if ordering.startswith("-") else ordering
+        if field not in self.ORDERING_FIELDS:
+            self.filter_errors.append("Неизвестное поле сортировки.")
+            return "-date"
+        return ordering
+
+    def _ordering_choices(self) -> list[tuple[str, str]]:
+        choices = []
+        for field, label in self.ORDERING_FIELDS.items():
+            choices.append((field, f"{label} ↑"))
+            choices.append((f"-{field}", f"{label} ↓"))
+        return choices
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["ride_rows"] = RideService.decorate(self.object_list)
+        context["ride_rows"] = RideService.decorate(context["object_list"])
+        context.update({
+            "filter_error": " ".join(self.filter_errors),
+            "rider": self.request.GET.get("rider", ""),
+            "route_id": self.request.GET.get("route", ""),
+            "date_from": self.request.GET.get("date_from", ""),
+            "date_to": self.request.GET.get("date_to", ""),
+            "has_result": self.request.GET.get("has_result", ""),
+            "min_speed": self.request.GET.get("min_speed", ""),
+            "ordering": self.request.GET.get("ordering", "-date"),
+            "routes": Route.objects.order_by("title"),
+            "ordering_choices": self._ordering_choices(),
+        })
         return context
 
 

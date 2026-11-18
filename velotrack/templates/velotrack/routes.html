@@ -11,7 +11,63 @@
 
 {% block content %}
 <h1>Маршруты</h1>
-<p class="hint">Всего маршрутов: <strong>{{ routes|length }}</strong>. Сортировка по дистанции.</p>
+
+<form class="filter-form" method="get">
+    <div class="filter-grid">
+        <label class="filter-field">
+            <span>Поиск по названию</span>
+            <input type="search" name="search" value="{{ search }}" placeholder="например, набережная">
+        </label>
+
+        <label class="filter-field">
+            <span>Покрытие</span>
+            <select name="surface">
+                <option value="">любое</option>
+                {% for value, label in surface_choices %}
+                <option value="{{ value }}" {% if surface == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label class="filter-field">
+            <span>Дистанция от, км</span>
+            <input type="text" name="min_distance" value="{{ min_distance }}" inputmode="decimal">
+        </label>
+
+        <label class="filter-field">
+            <span>Дистанция до, км</span>
+            <input type="text" name="max_distance" value="{{ max_distance }}" inputmode="decimal">
+        </label>
+
+        <label class="filter-field">
+            <span>Сортировка</span>
+            <select name="ordering">
+                {% for value, label in ordering_choices %}
+                <option value="{{ value }}" {% if ordering == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label class="filter-check">
+            <input type="checkbox" name="without_rides" value="1" {% if without_rides %}checked{% endif %}>
+            <span>Только без поездок</span>
+        </label>
+    </div>
+
+    <div class="filter-actions">
+        <button class="button" type="submit">Применить</button>
+        <a class="link-more" href="{% url 'velotrack:routes' %}">Сбросить</a>
+    </div>
+</form>
+
+{% if filter_error %}
+<p class="form-error">{{ filter_error }}</p>
+{% endif %}
+
+<p class="hint">
+    Найдено маршрутов: <strong>{{ page_obj.paginator.count }}</strong>.
+    Показаны записи {{ page_obj.start_index }}–{{ page_obj.end_index }}.
+</p>
 
 {% if routes %}
 <table class="data-table">
@@ -21,7 +77,9 @@
             <th>Название</th>
             <th>Дистанция, км</th>
             <th>Набор высоты, м</th>
+            <th>м/км</th>
             <th>Покрытие</th>
+            <th>Поездок</th>
             <th></th>
         </tr>
     </thead>
@@ -34,18 +92,22 @@
             </td>
             <td>{{ route.distance_km|floatformat:1 }}</td>
             <td>{{ route.elevation_gain_m }}</td>
+            <td>{{ route.climb_per_km|floatformat:1 }}</td>
             <td>
                 <span class="badge badge-{{ route.surface|surface_slug }}">{{ route.surface }}</span>
             </td>
+            <td>{{ route.rides_count }}</td>
             <td><a class="link-more" href="{% url 'velotrack:route_detail' route.id %}">детали</a></td>
         </tr>
         {% endfor %}
     </tbody>
 </table>
+
+{% include "velotrack/_pagination.html" %}
 {% else %}
 <div class="empty-state">
     <p>Маршруты не найдены.</p>
-    <p class="hint">Добавьте маршрут через админку, REST API или CLI с последующим <code>import_json</code>.</p>
+    <p class="hint">Измените фильтры или добавьте маршрут через админку, REST API либо CLI с последующим <code>import_json</code>.</p>
 </div>
 {% endif %}
 {% endblock %}

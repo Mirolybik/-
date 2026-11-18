@@ -11,7 +11,8 @@ API_ENDPOINTS = [
         "method": "GET",
         "path": "/api/v1/routes/",
         "description": "Список маршрутов. Фильтры: surface, search, "
-                       "min_distance, max_distance, ordering, limit, offset.",
+                       "min_distance, max_distance, without_rides, "
+                       "ordering, limit, offset.",
         "auth": "нет",
     },
     {
@@ -42,8 +43,9 @@ API_ENDPOINTS = [
     {
         "method": "GET",
         "path": "/api/v1/rides/",
-        "description": "Список поездок. Фильтры: route_id, rider, search, "
-                       "date_from, date_to, ordering, limit, offset.",
+        "description": "Список поездок. Фильтры: route_id, surface, rider, "
+                       "search, date_from, date_to, min_speed, ordering, "
+                       "limit, offset.",
         "auth": "нет",
     },
     {
@@ -75,8 +77,8 @@ API_ENDPOINTS = [
     {
         "method": "GET",
         "path": "/api/v1/results/",
-        "description": "Список результатов. Фильтры: ride_id, min_speed, "
-                       "max_speed, ordering, limit, offset.",
+        "description": "Список результатов. Фильтры: ride_id, route_id, "
+                       "min_speed, max_speed, ordering, limit, offset.",
         "auth": "нет",
     },
     {
@@ -251,6 +253,7 @@ def build_schema(request) -> dict:
                         {"name": "search", "in": "query", "schema": {"type": "string"}},
                         {"name": "min_distance", "in": "query", "schema": {"type": "number"}},
                         {"name": "max_distance", "in": "query", "schema": {"type": "number"}},
+                        {"name": "without_rides", "in": "query", "schema": {"type": "boolean"}},
                         {"name": "ordering", "in": "query", "schema": {"type": "string"}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20, "maximum": 100}},
                         {"name": "offset", "in": "query", "schema": {"type": "integer", "default": 0}},
@@ -297,6 +300,18 @@ def build_schema(request) -> dict:
             "/api/v1/rides/": {
                 "get": {
                     "summary": "Список поездок",
+                    "parameters": [
+                        {"name": "route_id", "in": "query", "schema": {"type": "integer"}},
+                        {"name": "surface", "in": "query", "schema": {"type": "string"}},
+                        {"name": "rider", "in": "query", "schema": {"type": "string"}},
+                        {"name": "search", "in": "query", "schema": {"type": "string"}},
+                        {"name": "date_from", "in": "query", "schema": {"type": "string", "format": "date"}},
+                        {"name": "date_to", "in": "query", "schema": {"type": "string", "format": "date"}},
+                        {"name": "min_speed", "in": "query", "schema": {"type": "number"}},
+                        {"name": "ordering", "in": "query", "schema": {"type": "string"}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20, "maximum": 100}},
+                        {"name": "offset", "in": "query", "schema": {"type": "integer", "default": 0}},
+                    ],
                     "responses": {"200": list_response("Ride", "Список поездок"), **common_errors},
                 },
                 "post": {
@@ -333,6 +348,15 @@ def build_schema(request) -> dict:
             "/api/v1/results/": {
                 "get": {
                     "summary": "Список результатов",
+                    "parameters": [
+                        {"name": "ride_id", "in": "query", "schema": {"type": "integer"}},
+                        {"name": "route_id", "in": "query", "schema": {"type": "integer"}},
+                        {"name": "min_speed", "in": "query", "schema": {"type": "number"}},
+                        {"name": "max_speed", "in": "query", "schema": {"type": "number"}},
+                        {"name": "ordering", "in": "query", "schema": {"type": "string"}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20, "maximum": 100}},
+                        {"name": "offset", "in": "query", "schema": {"type": "integer", "default": 0}},
+                    ],
                     "responses": {"200": list_response("Result", "Список результатов"), **common_errors},
                 },
                 "post": {

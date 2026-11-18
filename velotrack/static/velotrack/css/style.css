@@ -366,6 +366,91 @@ h2 {
     font-size: 0.88rem;
 }
 
+/* Фильтры списков */
+.filter-form {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    margin: 0 0 18px;
+    padding: 18px 20px;
+}
+
+.filter-grid {
+    display: grid;
+    gap: 12px 16px;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.88rem;
+}
+
+.filter-field span {
+    color: var(--color-muted);
+    font-weight: 600;
+}
+
+.filter-field input,
+.filter-field select {
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    font: inherit;
+    padding: 8px 10px;
+    width: 100%;
+}
+
+.filter-check {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    font-size: 0.9rem;
+    align-self: end;
+    padding-bottom: 8px;
+}
+
+.filter-actions {
+    align-items: center;
+    display: flex;
+    gap: 16px;
+    margin-top: 14px;
+}
+
+/* Пагинация */
+.pagination {
+    align-items: center;
+    display: flex;
+    gap: 14px;
+    justify-content: center;
+    margin: 18px 0 0;
+}
+
+.pagination-link {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    padding: 7px 14px;
+}
+
+.pagination-link:hover {
+    border-color: var(--color-accent);
+    text-decoration: none;
+}
+
+.pagination-link.is-disabled {
+    color: var(--color-muted);
+    opacity: 0.6;
+    pointer-events: none;
+}
+
+.pagination-info {
+    color: var(--color-muted);
+    font-size: 0.9rem;
+}
+
 /* Подвал */
 .site-footer {
     background: var(--color-surface);

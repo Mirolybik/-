@@ -17,7 +17,7 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 - учёт маршрутов (дистанция, набор высоты, тип покрытия);
 - регистрация поездок и расчёт результата (средняя скорость, пульсовая зона,
   калории);
-- сортировка маршрутов по дистанции, фильтрация по набору высоты;
+- фильтрация, поиск, сортировка и пагинация списков маршрутов и поездок;
 - определение рекорда средней скорости;
 - веб-интерфейс на Django-шаблонах;
 - REST API с фильтрами, пагинацией, валидацией и Basic-аутентификацией;
@@ -77,6 +77,66 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 Схема нормализована до 3НФ. В БД заданы индексы по дистанции, набору высоты,
 покрытию, дате, райдеру, скорости и пульсовой зоне, а также CHECK-ограничения
 на положительную дистанцию, длительность и корректность пульса.
+
+## Django ORM (практика №9)
+
+Все операции с данными выполняются через Django ORM, без SQL-строк в
+представлениях. Основные приёмы:
+
+| Операция | Где используется |
+|---|---|
+| `filter()` по одному полю | `/routes/?surface=...` — `RouteListView` |
+| `filter()` по нескольким условиям | `/routes/?min_distance=&max_distance=` |
+| `filter()` по связанному полю | `/rides/?min_speed=` — `result__avg_speed_kmh__gte` |
+| `exclude()` | `/routes/?without_rides=1` — маршруты без поездок |
+| `Q()` и поиск | поиск по райдеру и названию маршрута в API |
+| `order_by()` по белому списку | параметр `ordering` на страницах и в API |
+| `select_related()` | поездки с маршрутом, результатом и автором |
+| `values()` | экспорт JSON в `export_json` |
+| `values()` + `annotate()` + `F()` | экспорт поездок с названием маршрута |
+| `aggregate()` | счётчики главной страницы, лучшая скорость |
+| `annotate()` + `Count`/`Avg`/`F` | поездки и средняя скорость маршрута, м/км |
+| `Paginator` / `paginate_by` | списки маршрутов и поездок |
+| `get_object_or_404()` | карточка маршрута и другие страницы |
+
+Примеры:
+
+```python
+from django.db.models import Avg, Count, F
+
+# Фильтрация по связанной модели и сортировка.
+Ride.objects.filter(result__avg_speed_kmh__gte=20).order_by("-date")
+
+# Маршруты без поездок.
+Route.objects.exclude(rides__isnull=False)
+
+# Агрегация одним запросом.
+Route.objects.aggregate(
+    routes=Count("id", distinct=True),
+    rides=Count("rides", distinct=True),
+)
+
+# Аннотация: число поездок и средняя скорость по маршруту.
+Route.objects.annotate(
+    rides_count=Count("rides", distinct=True),
+    avg_speed=Avg("rides__result__avg_speed_kmh"),
+    climb_per_km=F("elevation_gain_m") / F("distance_km"),
+)
+
+# Словари вместо объектов модели для экспорта.
+Route.objects.values("id", "title", "distance_km", "surface")
+
+# values() + annotate() + F(): название маршрута прямо в словаре.
+Ride.objects.annotate(route_title=F("route__title")).values(
+    "id", "route_id", "route_title", "date", "rider"
+)
+```
+
+Пагинация настроена через `paginate_by`: 5 маршрутов и 10 поездок на
+страницу. Шаблон `_pagination.html` использует `{% querystring %}`, поэтому
+при переходе между страницами сохраняются активные фильтры, поиск и
+сортировка. Некорректные значения фильтров не приводят к ошибке 500 —
+пользователь видит сообщение и исходный список.
 
 ## Запуск
 
@@ -139,6 +199,12 @@ python manage.py export_json
 | Документация API | `/api/v1/docs/` | `api:docs` |
 | OpenAPI-схема | `/api/v1/schema/` | `api:schema` |
 
+Фильтры страницы маршрутов: `search`, `surface`, `min_distance`,
+`max_distance`, `without_rides`, `ordering`, `page`.
+
+Фильтры страницы поездок: `rider`, `route`, `date_from`, `date_to`,
+`has_result`, `min_speed`, `ordering`, `page`.
+
 ## REST API
 
 Базовый адрес — `/api/v1/`. Чтение доступно без авторизации, изменение —
@@ -171,6 +237,9 @@ curl -u admin:password -X POST http://127.0.0.1:8000/api/v1/rides/ \
 - единый формат ошибок `{"error": {"code", "message", "details"}}`;
 - пагинация `limit` (до 100) и `offset`;
 - фильтры и `ordering` по белому списку;
+- фильтры по связанным моделям: `surface` и `min_speed` у поездок,
+  `route_id` у результатов;
+- `without_rides=1` — только маршруты без поездок;
 - расчёт результата при создании поездки, если переданы `avg_hr` и `max_hr`;
 - пересчёт результата при изменении маршрута, длительности или пульса;
 - запрет удаления маршрута с поездками (409);
@@ -180,11 +249,12 @@ curl -u admin:password -X POST http://127.0.0.1:8000/api/v1/rides/ \
 ## Тесты
 
 ```bash
-python manage.py test velotrack # сайт, API, миграции, команды
-flake8                          # стиль Django-кода и CLI
+python manage.py test velotrack # только тесты Django
+pytest -v                       # все тесты: Django + CLI
+flake8 . --extend-exclude=.venv # стиль кода
 
 cd cli
-.venv/bin/pytest -q             # бизнес-логика CLI
+.venv/bin/pytest -q             # только бизнес-логика CLI
 ```
 
 ## Деплой

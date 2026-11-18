@@ -7,6 +7,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db.models import Avg, Count, Max, Q, Sum
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -128,6 +129,273 @@ class RidesViewTest(BaseDataTestCase):
         self.assertContains(response, "420")
 
 
+class RoutesFiltersTest(BaseDataTestCase):
+    def test_search_and_surface_filters(self):
+        response = self.client.get(
+            reverse("velotrack:routes"), {"search": "Набереж"}
+        )
+        self.assertEqual(len(response.context["routes"]), 1)
+        self.assertEqual(response.context["routes"][0].pk, self.route_flat.pk)
+
+        by_surface = self.client.get(
+            reverse("velotrack:routes"), {"surface": Route.Surface.ASPHALT}
+        )
+        self.assertEqual(
+            [route.pk for route in by_surface.context["routes"]],
+            [self.route_hilly.pk],
+        )
+
+        invalid = self.client.get(
+            reverse("velotrack:routes"), {"surface": "нет-такого"}
+        )
+        self.assertContains(invalid, "Неизвестный тип покрытия")
+
+    def test_distance_range_filters(self):
+        response = self.client.get(
+            reverse("velotrack:routes"),
+            {"min_distance": "20", "max_distance": "40"},
+        )
+        self.assertEqual(
+            [route.pk for route in response.context["routes"]],
+            [self.route_flat.pk],
+        )
+
+    def test_ordering_and_invalid_ordering(self):
+        response = self.client.get(
+            reverse("velotrack:routes"), {"ordering": "-distance_km"}
+        )
+        self.assertEqual(
+            [route.pk for route in response.context["routes"]],
+            [self.route_flat.pk, self.route_hilly.pk],
+        )
+        fallback = self.client.get(
+            reverse("velotrack:routes"), {"ordering": "hacker"}
+        )
+        self.assertContains(fallback, "Неизвестное поле сортировки")
+        self.assertEqual(
+            fallback.context["routes"][0].pk, self.route_hilly.pk
+        )
+
+    def test_exclude_routes_without_rides(self):
+        response = self.client.get(
+            reverse("velotrack:routes"), {"without_rides": "1"}
+        )
+        self.assertEqual(
+            [route.pk for route in response.context["routes"]],
+            [self.route_flat.pk],
+        )
+
+    def test_annotate_rides_count(self):
+        response = self.client.get(reverse("velotrack:routes"))
+        counts = {
+            route.pk: route.rides_count for route in response.context["routes"]
+        }
+        self.assertEqual(counts[self.route_hilly.pk], 1)
+        self.assertEqual(counts[self.route_flat.pk], 0)
+
+        hilly = next(
+            route for route in response.context["routes"]
+            if route.pk == self.route_hilly.pk
+        )
+        # F-выражение: 240 м на 13.6 км ≈ 17.65 м/км.
+        self.assertAlmostEqual(float(hilly.climb_per_km), 17.65, places=2)
+
+    def test_pagination_preserves_get_parameters(self):
+        for index in range(7):
+            Route.objects.create(
+                title=f"Тестовый маршрут {index}",
+                distance_km=Decimal("10.00"),
+                elevation_gain_m=10,
+                surface=Route.Surface.OTHER,
+            )
+        response = self.client.get(
+            reverse("velotrack:routes"), {"search": "Тестовый", "page": 1}
+        )
+        self.assertEqual(len(response.context["routes"]), 5)
+        self.assertEqual(response.context["page_obj"].paginator.count, 7)
+        self.assertContains(response, "Страница 1 из 2")
+        self.assertContains(response, "page=2")
+        self.assertContains(response, "search=")
+
+        second = self.client.get(
+            reverse("velotrack:routes"), {"search": "Тестовый", "page": 2}
+        )
+        self.assertEqual(len(second.context["routes"]), 2)
+
+
+class RidesFiltersTest(BaseDataTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.ride_without_result = Ride.objects.create(
+            route=cls.route_flat,
+            rider="Пётр С.",
+            date=date(2026, 10, 1),
+            duration_min=60,
+        )
+        Result.objects.create(
+            ride=cls.ride_without_result,
+            avg_speed_kmh=Decimal("15.00"),
+            avg_hr=140,
+            max_hr=170,
+            hr_zone="Аэробная (Зона 2: 60-70%)",
+            calories=500,
+        )
+
+    def test_rider_and_route_filters(self):
+        by_rider = self.client.get(
+            reverse("velotrack:rides"), {"rider": "Пётр"}
+        )
+        self.assertEqual(len(by_rider.context["ride_rows"]), 1)
+        self.assertEqual(
+            by_rider.context["ride_rows"][0]["ride"].pk,
+            self.ride_without_result.pk,
+        )
+
+        by_route = self.client.get(
+            reverse("velotrack:rides"), {"route": self.route_flat.pk}
+        )
+        self.assertEqual(len(by_route.context["ride_rows"]), 1)
+
+        invalid = self.client.get(
+            reverse("velotrack:rides"), {"route": "abc"}
+        )
+        self.assertContains(invalid, "целым положительным числом")
+
+    def test_date_and_result_filters(self):
+        response = self.client.get(
+            reverse("velotrack:rides"),
+            {"date_from": "2026-10-01", "date_to": "2026-10-31"},
+        )
+        self.assertEqual(
+            [row["ride"].pk for row in response.context["ride_rows"]],
+            [self.ride_without_result.pk],
+        )
+
+        no_result = Ride.objects.create(
+            route=self.route_hilly,
+            rider="Без результата",
+            date=date(2026, 10, 5),
+            duration_min=20,
+        )
+        hidden = self.client.get(
+            reverse("velotrack:rides"), {"has_result": "yes"}
+        )
+        self.assertNotIn(
+            no_result.pk,
+            [row["ride"].pk for row in hidden.context["ride_rows"]],
+        )
+        shown = self.client.get(
+            reverse("velotrack:rides"), {"has_result": "no"}
+        )
+        self.assertEqual(
+            [row["ride"].pk for row in shown.context["ride_rows"]],
+            [no_result.pk],
+        )
+
+    def test_related_field_min_speed_filter(self):
+        response = self.client.get(
+            reverse("velotrack:rides"), {"min_speed": "20"}
+        )
+        self.assertEqual(
+            [row["ride"].pk for row in response.context["ride_rows"]],
+            [self.ride.pk],
+        )
+        invalid = self.client.get(
+            reverse("velotrack:rides"), {"min_speed": "быстро"}
+        )
+        self.assertContains(invalid, "неотрицательным числом")
+
+    def test_rides_pagination(self):
+        for index in range(10):
+            Ride.objects.create(
+                route=self.route_hilly,
+                rider=f"Райдер {index}",
+                date=date(2026, 11, 1),
+                duration_min=30,
+            )
+        response = self.client.get(reverse("velotrack:rides"), {"page": 2})
+        self.assertEqual(response.context["page_obj"].paginator.count, 12)
+        self.assertEqual(len(response.context["ride_rows"]), 2)
+        self.assertContains(response, "Страница 2 из 2")
+
+        out_of_range = self.client.get(
+            reverse("velotrack:rides"), {"page": 999}
+        )
+        self.assertEqual(out_of_range.status_code, 200)
+        self.assertEqual(out_of_range.context["page_obj"].number, 2)
+
+        not_a_number = self.client.get(
+            reverse("velotrack:rides"), {"page": "abc"}
+        )
+        self.assertEqual(not_a_number.status_code, 200)
+        self.assertEqual(not_a_number.context["page_obj"].number, 1)
+
+
+class OrmOperationsTest(BaseDataTestCase):
+    def test_values_returns_dicts(self):
+        rows = list(
+            Route.objects.filter(pk=self.route_hilly.pk).values(
+                "title", "surface"
+            )
+        )
+        self.assertEqual(
+            rows,
+            [{"title": "Крылатские холмы", "surface": "Асфальт"}],
+        )
+
+    def test_aggregate_counts(self):
+        stats = Route.objects.aggregate(
+            routes=Count("id"),
+            rides=Count("rides", distinct=True),
+        )
+        self.assertEqual(stats["routes"], 2)
+        self.assertEqual(stats["rides"], 1)
+
+    def test_aggregate_best_speed(self):
+        best = Result.objects.aggregate(
+            best_speed=Max("avg_speed_kmh"),
+            avg_speed=Avg("avg_speed_kmh"),
+            total_calories=Sum("calories"),
+        )
+        self.assertEqual(best["best_speed"], Decimal("23.31"))
+        self.assertEqual(best["avg_speed"], Decimal("23.31"))
+        self.assertEqual(best["total_calories"], 420)
+
+    def test_annotate_and_related_filter(self):
+        routes = Route.objects.annotate(
+            rides_count=Count("rides", distinct=True),
+            avg_speed=Avg("rides__result__avg_speed_kmh"),
+        ).order_by("id")
+        self.assertEqual(routes[0].rides_count, 1)
+        self.assertEqual(routes[0].avg_speed, Decimal("23.31"))
+        self.assertEqual(routes[1].rides_count, 0)
+        self.assertIsNone(routes[1].avg_speed)
+
+        related = Route.objects.filter(rides__result__avg_speed_kmh__gte=20)
+        self.assertEqual([route.pk for route in related], [self.route_hilly.pk])
+
+    def test_exclude_and_q_search(self):
+        without_rides = Route.objects.exclude(rides__isnull=False)
+        self.assertEqual([route.pk for route in without_rides], [self.route_flat.pk])
+
+        found = Route.objects.filter(
+            Q(title__icontains="холмы") | Q(surface=Route.Surface.GRAVEL)
+        ).order_by("id")
+        self.assertEqual(
+            [route.pk for route in found],
+            [self.route_hilly.pk, self.route_flat.pk],
+        )
+
+    def test_dashboard_service_uses_aggregate(self):
+        from .services import DashboardService
+
+        stats = DashboardService.stats()
+        self.assertEqual(stats["routes_count"], 2)
+        self.assertEqual(stats["rides_count"], 1)
+        self.assertEqual(stats["results_count"], 1)
+
+
 class BestViewTest(BaseDataTestCase):
     def test_best_result(self):
         response = self.client.get(reverse("velotrack:best"))
@@ -236,6 +504,43 @@ class APITestCase(BaseDataTestCase):
         ).json()
         self.assertEqual(filtered["count"], 1)
         self.assertEqual(filtered["results"][0]["id"], self.route_flat.pk)
+
+    def test_routes_without_rides_filter(self):
+        payload = self.client.get(
+            reverse("api:routes"), {"without_rides": "1"}
+        ).json()
+        self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["results"][0]["id"], self.route_flat.pk)
+
+    def test_rides_related_filters(self):
+        by_surface = self.client.get(
+            reverse("api:rides"), {"surface": "asphalt"}
+        ).json()
+        self.assertEqual(by_surface["count"], 1)
+        self.assertEqual(by_surface["results"][0]["id"], self.ride.pk)
+
+        by_speed = self.client.get(
+            reverse("api:rides"), {"min_speed": "20"}
+        ).json()
+        self.assertEqual(by_speed["count"], 1)
+        self.assertEqual(by_speed["results"][0]["id"], self.ride.pk)
+
+        too_fast = self.client.get(
+            reverse("api:rides"), {"min_speed": "100"}
+        ).json()
+        self.assertEqual(too_fast["count"], 0)
+
+    def test_results_filter_by_route_id(self):
+        payload = self.client.get(
+            reverse("api:results"), {"route_id": self.route_hilly.pk}
+        ).json()
+        self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["results"][0]["id"], self.result.pk)
+
+        empty = self.client.get(
+            reverse("api:results"), {"route_id": self.route_flat.pk}
+        ).json()
+        self.assertEqual(empty["count"], 0)
 
     def test_routes_pagination(self):
         response = self.client.get(
@@ -480,6 +785,21 @@ class ManagementCommandTest(BaseDataTestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             call_command("export_json", data_dir=tmpdir, verbosity=0)
+            with open(
+                Path(tmpdir) / "routes.json", encoding="utf-8"
+            ) as handle:
+                routes_payload = json.load(handle)
+            self.assertEqual(len(routes_payload), 2)
+            self.assertIsInstance(routes_payload[0]["distance_km"], float)
+            self.assertEqual(routes_payload[0]["surface"], "Асфальт")
+            with open(
+                Path(tmpdir) / "rides.json", encoding="utf-8"
+            ) as handle:
+                rides_payload = json.load(handle)
+            self.assertEqual(rides_payload[0]["date"], "2026-09-15")
+            self.assertEqual(
+                rides_payload[0]["route_title"], "Крылатские холмы"
+            )
             Result.objects.all().delete()
             Ride.objects.all().delete()
             Route.objects.all().delete()

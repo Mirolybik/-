@@ -10,6 +10,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db.models import F
 
 from velotrack.models import Result, Ride, Route
 
@@ -28,38 +29,45 @@ class Command(BaseCommand):
         data_dir = Path(options["data_dir"])
         data_dir.mkdir(parents=True, exist_ok=True)
 
-        routes = [
-            {
-                "id": route.pk,
-                "title": route.title,
-                "distance_km": float(route.distance_km),
-                "elevation_gain_m": route.elevation_gain_m,
-                "surface": route.surface,
-            }
-            for route in Route.objects.order_by("id")
-        ]
-        rides = [
-            {
-                "id": ride.pk,
-                "route_id": ride.route_id,
-                "date": ride.date.isoformat(),
-                "duration_min": ride.duration_min,
-                "rider": ride.rider,
-            }
-            for ride in Ride.objects.select_related("route").order_by("id")
-        ]
-        results = [
-            {
-                "id": result.pk,
-                "ride_id": result.ride_id,
-                "avg_speed_kmh": float(result.avg_speed_kmh),
-                "avg_hr": result.avg_hr,
-                "max_hr": result.max_hr,
-                "hr_zone": result.hr_zone,
-                "calories": result.calories,
-            }
-            for result in Result.objects.order_by("id")
-        ]
+        # values() возвращает словари вместо объектов модели: это дешевле
+        # по памяти и сразу даёт готовую структуру для JSON. Decimal и date
+        # приводим к типам, которые умеет сериализовать json.dump.
+        routes = list(
+            Route.objects.order_by("id").values(
+                "id", "title", "distance_km", "elevation_gain_m", "surface"
+            )
+        )
+        for route in routes:
+            route["distance_km"] = float(route["distance_km"])
+
+        rides = list(
+            Ride.objects.annotate(route_title=F("route__title"))
+            .order_by("id")
+            .values(
+                "id",
+                "route_id",
+                "route_title",
+                "date",
+                "duration_min",
+                "rider",
+            )
+        )
+        for ride in rides:
+            ride["date"] = ride["date"].isoformat()
+
+        results = list(
+            Result.objects.order_by("id").values(
+                "id",
+                "ride_id",
+                "avg_speed_kmh",
+                "avg_hr",
+                "max_hr",
+                "hr_zone",
+                "calories",
+            )
+        )
+        for result in results:
+            result["avg_speed_kmh"] = float(result["avg_speed_kmh"])
 
         for name, payload in (
             ("routes.json", routes),

@@ -198,6 +198,9 @@ class RouteCollectionAPIView(APIView):
             queryset = queryset.filter(distance_km__gte=min_distance)
         if max_distance is not None:
             queryset = queryset.filter(distance_km__lte=max_distance)
+        if request.GET.get("without_rides") in ("1", "true", "yes"):
+            # exclude() оставляет только маршруты без поездок.
+            queryset = queryset.exclude(rides__isnull=False)
         ordering = OrderingSerializer.parse(
             request,
             {"distance_km", "elevation_gain_m", "title", "created_at", "id"},
@@ -283,6 +286,10 @@ class RideCollectionAPIView(APIView):
         route_id = params.integer("route_id")
         if route_id is not None:
             queryset = queryset.filter(route_id=route_id)
+        surface = request.GET.get("surface")
+        if surface:
+            # Фильтрация по полю связанной модели: Ride -> Route.
+            queryset = queryset.filter(route__surface=params.surface(surface))
         rider = request.GET.get("rider", "").strip()
         if rider:
             queryset = queryset.filter(rider__icontains=rider)
@@ -298,6 +305,10 @@ class RideCollectionAPIView(APIView):
         date_to = params.date("date_to")
         if date_to is not None:
             queryset = queryset.filter(date__lte=date_to)
+        min_speed = params.decimal("min_speed", minimum=Decimal("0"))
+        if min_speed is not None:
+            # Фильтрация по полю связанной модели: Ride -> Result.
+            queryset = queryset.filter(result__avg_speed_kmh__gte=min_speed)
         ordering = OrderingSerializer.parse(
             request,
             {"date", "duration_min", "rider", "created_at", "id"},
@@ -439,6 +450,10 @@ class ResultCollectionAPIView(APIView):
         ride_id = params.integer("ride_id")
         if ride_id is not None:
             queryset = queryset.filter(ride_id=ride_id)
+        route_id = params.integer("route_id")
+        if route_id is not None:
+            # Фильтрация по связанной модели: Result -> Ride -> Route.
+            queryset = queryset.filter(ride__route_id=route_id)
         min_speed = params.decimal("min_speed", minimum=Decimal("0"))
         max_speed = params.decimal("max_speed", minimum=Decimal("0"))
         if min_speed is not None:
