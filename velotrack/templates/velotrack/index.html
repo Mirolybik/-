@@ -25,6 +25,20 @@
     </div>
 </section>
 
+<section class="stats status-stats">
+    {% for group in status_groups %}
+    <div class="stat-card status-card status-{{ group.value }}">
+        <span class="stat-value">{{ group.count }}</span>
+        <span class="stat-label">{{ group.label }}</span>
+    </div>
+    {% endfor %}
+</section>
+
+<p class="hint">
+    Контекстный процессор передаёт на все страницы:
+    маршрутов — {{ routes_total }}, поездок — {{ rides_total }}.
+</p>
+
 <section class="panel">
     <h2>Рекорд скорости</h2>
     {% if best %}
@@ -34,7 +48,7 @@
                дата: {{ best_ride.date|ru_date }}</p>
             {% if best_route %}
                 <p>Маршрут:
-                    <a href="{% url 'velotrack:route_detail' best_route.id %}">{{ best_route.title }}</a>
+                    <a href="{{ best_route.get_absolute_url }}">{{ best_route.title }}</a>
                 </p>
             {% endif %}
         {% else %}

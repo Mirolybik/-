@@ -76,6 +76,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'velotrack.context_processors.velotrack_context',
             ],
         },
     },
@@ -151,6 +152,19 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = []
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Django Debug Toolbar нужен только при локальной разработке. В тестах
+# Django выставляет DEBUG=False, поэтому панель не подключается к ответам.
+DEBUG_TOOLBAR_ENABLED = DEBUG and env_bool("DJANGO_DEBUG_TOOLBAR", True)
+if DEBUG_TOOLBAR_ENABLED:
+    INSTALLED_APPS.append("debug_toolbar")
+    # Middleware панели ставят как можно раньше, чтобы она видела весь путь
+    # запроса и ответа, но после SecurityMiddleware.
+    MIDDLEWARE.insert(1, "debug_toolbar.middleware.DebugToolbarMiddleware")
+    INTERNAL_IPS = env_list("DJANGO_INTERNAL_IPS", "127.0.0.1,localhost")
+    DEBUG_TOOLBAR_CONFIG = {
+        "SHOW_TOOLBAR_CALLBACK": "velotrack.debug.show_toolbar",
+    }
 
 # Ограничение размера JSON-тела API — 1 МБ.
 DATA_UPLOAD_MAX_MEMORY_SIZE = int(

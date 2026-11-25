@@ -40,6 +40,11 @@
         </label>
 
         <label class="filter-field">
+            <span>Свободен на дату</span>
+            <input type="date" name="available_on" value="{{ available_on }}">
+        </label>
+
+        <label class="filter-field">
             <span>Сортировка</span>
             <select name="ordering">
                 {% for value, label in ordering_choices %}
@@ -88,7 +93,9 @@
         <tr>
             <td>{{ route.id }}</td>
             <td>
-                <a href="{% url 'velotrack:route_detail' route.id %}">{{ route.title }}</a>
+                <a href="{{ route.get_absolute_url }}">{{ route.title }}</a>
+                {% if route.is_long %}<span class="badge badge-long">20+ км</span>{% endif %}
+                <div class="hint"><code>{{ route.slug }}</code></div>
             </td>
             <td>{{ route.distance_km|floatformat:1 }}</td>
             <td>{{ route.elevation_gain_m }}</td>
@@ -97,7 +104,7 @@
                 <span class="badge badge-{{ route.surface|surface_slug }}">{{ route.surface }}</span>
             </td>
             <td>{{ route.rides_count }}</td>
-            <td><a class="link-more" href="{% url 'velotrack:route_detail' route.id %}">детали</a></td>
+            <td><a class="link-more" href="{{ route.get_absolute_url }}">детали</a></td>
         </tr>
         {% endfor %}
     </tbody>

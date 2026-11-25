@@ -14,14 +14,16 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 
 ## Возможности
 
-- учёт маршрутов (дистанция, набор высоты, тип покрытия);
-- регистрация поездок и расчёт результата (средняя скорость, пульсовая зона,
-  калории);
+- учёт маршрутов (дистанция, набор высоты, тип покрытия, slug);
+- регистрация поездок со статусами `active` / `cancelled` / `completed`
+  и расчёт результата (средняя скорость, пульсовая зона, калории);
 - фильтрация, поиск, сортировка и пагинация списков маршрутов и поездок;
+- определение свободных маршрутов на выбранную дату;
 - определение рекорда средней скорости;
-- веб-интерфейс на Django-шаблонах;
+- веб-интерфейс на Django-шаблонах и контекстный процессор общих данных;
 - REST API с фильтрами, пагинацией, валидацией и Basic-аутентификацией;
-- админка Django и вход пользователей;
+- настроенная админка Django: inline-связи, фильтры, поиск, массовые действия;
+- Django Debug Toolbar в режиме разработки;
 - production-конфигурация: Docker, Gunicorn, Nginx, healthcheck.
 
 ## Структура проекта
@@ -44,11 +46,14 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 ├── manage.py
 ├── velotrack_project/       # настройки Django, корневые URL
 ├── velotrack/
-│   ├── models.py            # Route, Ride, Result
+│   ├── models.py            # Route, Ride, Result, статусы и QuerySet-менеджеры
 │   ├── calculations.py      # RideCalculator
 │   ├── services.py          # ResultService, RideService, DashboardService
+│   ├── context_processors.py# общие данные для всех шаблонов
+│   ├── utils.py             # транслитерация slug
+│   ├── debug.py             # условие показа Debug Toolbar
 │   ├── views.py             # class-based views сайта и healthcheck
-│   ├── admin.py             # админка
+│   ├── admin.py             # настроенная админка
 │   ├── api/                 # REST API v1
 │   │   ├── auth.py          # BasicAuthenticator (HTTP Basic)
 │   │   ├── throttle.py      # RateLimiter
@@ -69,14 +74,20 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 
 ## Модель данных
 
-- `Route` — `title`, `distance_km`, `elevation_gain_m`, `surface`;
-- `Ride` — `route` (FK, PROTECT), `rider`, `date`, `duration_min`, `created_by`;
+- `Route` — `title`, `slug`, `distance_km`, `elevation_gain_m`, `surface`,
+  вычисляемое поле `is_long` (`GeneratedField`, `distance_km >= 20`);
+- `Ride` — `route` (FK, PROTECT), `rider`, `date`, `duration_min`,
+  `status` (`RideStatus`), `created_by`;
 - `Result` — `ride` (OneToOne, CASCADE), `avg_speed_kmh`, `avg_hr`, `max_hr`,
   `hr_zone`, `calories`.
 
 Схема нормализована до 3НФ. В БД заданы индексы по дистанции, набору высоты,
-покрытию, дате, райдеру, скорости и пульсовой зоне, а также CHECK-ограничения
-на положительную дистанцию, длительность и корректность пульса.
+покрытию, дате, райдеру, статусу, скорости и пульсовой зоне, а также
+CHECK-ограничения на положительную дистанцию, длительность и корректность
+пульса.
+
+`Route.slug` формируется автоматически из названия с транслитерацией
+(`velotrack/utils.py`) и обеспечивает человекочитаемый URL карточки.
 
 ## Django ORM (практика №9)
 
@@ -138,6 +149,79 @@ Ride.objects.annotate(route_title=F("route__title")).values(
 сортировка. Некорректные значения фильтров не приводят к ошибке 500 —
 пользователь видит сообщение и исходный список.
 
+## Админка, статусы и расширения ORM (практика №10)
+
+### Статусы поездок
+
+`RideStatus` — `TextChoices` с тремя значениями:
+
+| Значение | Подпись |
+|---|---|
+| `active` | Активна |
+| `cancelled` | Отменена |
+| `completed` | Завершена |
+
+Статус используется в модели (`Ride.Status`), менеджере, представлениях,
+админке, API, шаблонах и JSON-обмене. Сравнение выполняется с константами
+`Ride.Status.*`, а не с произвольными строками.
+
+### Менеджеры и QuerySet
+
+`RideQuerySet`:
+
+```python
+Ride.objects.active()
+Ride.objects.cancelled()
+Ride.objects.completed()
+Ride.objects.for_date(date(2026, 9, 15))
+Ride.objects.with_results()
+Ride.objects.without_results()
+Ride.objects.fast(Decimal("20"))
+```
+
+`RouteQuerySet.available_on(day)` исключает маршруты, у которых есть активная
+поездка на указанную дату. Те же методы используются в представлениях, API и
+админке, поэтому условия не дублируются.
+
+### Slug и `get_absolute_url()`
+
+Канонический адрес карточки маршрута — `/routes/<slug>/`. Метод
+`Route.get_absolute_url()` формирует его через `reverse()` и именованный
+маршрут `velotrack:route_detail`. Старый адрес `/routes/<id>/` сохранён как
+`velotrack:route_detail_by_id` для совместимости.
+
+### Генерируемое поле
+
+`Route.is_long` — `GeneratedField` с `db_persist=True`. Значение вычисляет
+база данных по выражению `distance_km >= 20`; в Python его нельзя присвоить
+вручную. После изменения дистанции и `save()` поле пересчитывается.
+
+### Контекстный процессор
+
+`velotrack.context_processors.velotrack_context` передаёт во все шаблоны
+`site_name`, `site_tagline`, `routes_total`, `rides_total` и `status_choices`.
+Он зарегистрирован в `TEMPLATES[...]["OPTIONS"]["context_processors"]`.
+
+### Django Debug Toolbar
+
+Панель подключается только при `DEBUG=True` и выключена во время тестов.
+Настройки:
+
+- `DEBUG_TOOLBAR_ENABLED` — вычисляется из `DEBUG` и `DJANGO_DEBUG_TOOLBAR`;
+- `INTERNAL_IPS` — локальные адреса;
+- `SHOW_TOOLBAR_CALLBACK` — `velotrack.debug.show_toolbar`;
+- адрес панели — `/__debug__/`.
+
+### Админка
+
+- `RouteAdmin`: столбцы `slug`, `is_long`, число поездок; фильтры по покрытию
+  и признаку длинного маршрута; поиск по названию и slug; inline поездок;
+  редактирование набора высоты прямо в списке.
+- `RideAdmin`: статус в списке и фильтре, inline результата, mass actions
+  «Активна», «Отменена», «Завершена», `list_per_page`, `date_hierarchy`.
+- `ResultAdmin`: сортировка по скорости, фильтр по пульсовой зоне, пересчёт
+  результата при сохранении.
+
 ## Запуск
 
 ```bash
@@ -189,7 +273,8 @@ python manage.py export_json
 |---|---|---|
 | Главная | `/` | `velotrack:index` |
 | Маршруты | `/routes/` | `velotrack:routes` |
-| Карточка маршрута | `/routes/<id>/` | `velotrack:route_detail` |
+| Карточка маршрута | `/routes/<slug>/` | `velotrack:route_detail` |
+| Карточка по id (совместимость) | `/routes/<id>/` | `velotrack:route_detail_by_id` |
 | Поездки и телеметрия | `/rides/` | `velotrack:rides` |
 | Рекорд скорости | `/best/` | `velotrack:best` |
 | Вход | `/accounts/login/` | `login` |
@@ -200,9 +285,9 @@ python manage.py export_json
 | OpenAPI-схема | `/api/v1/schema/` | `api:schema` |
 
 Фильтры страницы маршрутов: `search`, `surface`, `min_distance`,
-`max_distance`, `without_rides`, `ordering`, `page`.
+`max_distance`, `without_rides`, `available_on`, `ordering`, `page`.
 
-Фильтры страницы поездок: `rider`, `route`, `date_from`, `date_to`,
+Фильтры страницы поездок: `rider`, `route`, `date_from`, `date_to`, `status`,
 `has_result`, `min_speed`, `ordering`, `page`.
 
 ## REST API
@@ -240,6 +325,10 @@ curl -u admin:password -X POST http://127.0.0.1:8000/api/v1/rides/ \
 - фильтры по связанным моделям: `surface` и `min_speed` у поездок,
   `route_id` у результатов;
 - `without_rides=1` — только маршруты без поездок;
+- `available_on=ГГГГ-ММ-ДД` — только маршруты без активных поездок на дату;
+- `status=active|cancelled|completed` — фильтр поездок по статусу;
+- в JSON маршрута возвращаются `slug`, `url`, `is_long`, в JSON поездки —
+  `status` и `status_label`;
 - расчёт результата при создании поездки, если переданы `avg_hr` и `max_hr`;
 - пересчёт результата при изменении маршрута, длительности или пульса;
 - запрет удаления маршрута с поездками (409);

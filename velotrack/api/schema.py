@@ -12,7 +12,7 @@ API_ENDPOINTS = [
         "path": "/api/v1/routes/",
         "description": "Список маршрутов. Фильтры: surface, search, "
                        "min_distance, max_distance, without_rides, "
-                       "ordering, limit, offset.",
+                       "available_on, ordering, limit, offset.",
         "auth": "нет",
     },
     {
@@ -44,8 +44,8 @@ API_ENDPOINTS = [
         "method": "GET",
         "path": "/api/v1/rides/",
         "description": "Список поездок. Фильтры: route_id, surface, rider, "
-                       "search, date_from, date_to, min_speed, ordering, "
-                       "limit, offset.",
+                       "search, date_from, date_to, status, min_speed, "
+                       "ordering, limit, offset.",
         "auth": "нет",
     },
     {
@@ -139,8 +139,11 @@ def build_schema(request) -> dict:
     route = _object_schema({
         "id": {"type": "integer", "readOnly": True},
         "title": {"type": "string", "maxLength": 120},
+        "slug": {"type": "string", "readOnly": True},
+        "url": {"type": "string", "readOnly": True},
         "distance_km": {"type": "number", "minimum": 0.01},
         "elevation_gain_m": {"type": "integer", "minimum": 0},
+        "is_long": {"type": "boolean", "readOnly": True},
         "surface": {
             "type": "string",
             "enum": ["Асфальт", "Гравий", "Грунт", "Другое"],
@@ -167,6 +170,12 @@ def build_schema(request) -> dict:
         "rider": {"type": "string", "maxLength": 80},
         "date": {"type": "string", "format": "date"},
         "duration_min": {"type": "integer", "minimum": 1},
+        "status": {
+            "type": "string",
+            "enum": ["active", "cancelled", "completed"],
+            "default": "active",
+        },
+        "status_label": {"type": "string", "readOnly": True},
         "created_by": {"type": "string", "nullable": True, "readOnly": True},
         "result": {
             "oneOf": [
@@ -254,6 +263,7 @@ def build_schema(request) -> dict:
                         {"name": "min_distance", "in": "query", "schema": {"type": "number"}},
                         {"name": "max_distance", "in": "query", "schema": {"type": "number"}},
                         {"name": "without_rides", "in": "query", "schema": {"type": "boolean"}},
+                        {"name": "available_on", "in": "query", "schema": {"type": "string", "format": "date"}},
                         {"name": "ordering", "in": "query", "schema": {"type": "string"}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20, "maximum": 100}},
                         {"name": "offset", "in": "query", "schema": {"type": "integer", "default": 0}},
@@ -307,6 +317,7 @@ def build_schema(request) -> dict:
                         {"name": "search", "in": "query", "schema": {"type": "string"}},
                         {"name": "date_from", "in": "query", "schema": {"type": "string", "format": "date"}},
                         {"name": "date_to", "in": "query", "schema": {"type": "string", "format": "date"}},
+                        {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "cancelled", "completed"]}},
                         {"name": "min_speed", "in": "query", "schema": {"type": "number"}},
                         {"name": "ordering", "in": "query", "schema": {"type": "string"}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20, "maximum": 100}},

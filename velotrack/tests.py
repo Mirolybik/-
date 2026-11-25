@@ -93,7 +93,7 @@ class RoutesViewTest(BaseDataTestCase):
             [route.pk for route in response.context["routes"]],
             [self.route_hilly.pk, self.route_flat.pk],
         )
-        self.assertContains(response, f'href="/routes/{self.route_hilly.pk}/"')
+        self.assertContains(response, f'href="{self.route_hilly.get_absolute_url()}"')
         self.assertContains(response, "badge-asphalt")
 
     def test_route_detail_shows_ride(self):
@@ -394,6 +394,264 @@ class OrmOperationsTest(BaseDataTestCase):
         self.assertEqual(stats["routes_count"], 2)
         self.assertEqual(stats["rides_count"], 1)
         self.assertEqual(stats["results_count"], 1)
+
+
+class SlugAndGeneratedFieldTest(BaseDataTestCase):
+    def test_slug_generated_and_unique(self):
+        self.assertEqual(self.route_hilly.slug, "krylatskie-holmy")
+        self.assertEqual(self.route_flat.slug, "naberezhnye")
+
+        duplicate = Route.objects.create(
+            title="Крылатские холмы",
+            distance_km=Decimal("5.00"),
+        )
+        self.assertEqual(duplicate.slug, "krylatskie-holmy-2")
+        self.assertNotEqual(duplicate.slug, self.route_hilly.slug)
+
+    def test_get_absolute_url_uses_slug_route(self):
+        self.assertEqual(
+            self.route_hilly.get_absolute_url(),
+            f"/routes/{self.route_hilly.slug}/",
+        )
+        self.assertEqual(
+            reverse(
+                "velotrack:route_detail",
+                kwargs={"slug": self.route_hilly.slug},
+            ),
+            self.route_hilly.get_absolute_url(),
+        )
+        response = self.client.get(self.route_hilly.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["route"].pk, self.route_hilly.pk)
+
+    def test_legacy_id_url_and_unknown_slug(self):
+        by_id = self.client.get(
+            reverse("velotrack:route_detail_by_id", args=[self.route_hilly.pk])
+        )
+        self.assertEqual(by_id.status_code, 200)
+        missing = self.client.get(
+            reverse("velotrack:route_detail", kwargs={"slug": "no-such-route"})
+        )
+        self.assertEqual(missing.status_code, 404)
+
+    def test_generated_field_recalculates_on_save(self):
+        self.assertFalse(self.route_hilly.is_long)
+        self.assertTrue(self.route_flat.is_long)
+
+        self.route_hilly.distance_km = Decimal("25.00")
+        self.route_hilly.save()
+        self.route_hilly.refresh_from_db()
+        self.assertTrue(self.route_hilly.is_long)
+
+
+class RideQuerySetTest(BaseDataTestCase):
+    def test_status_methods(self):
+        self.assertEqual(list(Ride.objects.active()), [self.ride])
+        self.assertEqual(Ride.objects.cancelled().count(), 0)
+        self.assertEqual(Ride.objects.completed().count(), 0)
+
+        self.ride.status = Ride.Status.CANCELLED
+        self.ride.save(update_fields=["status"])
+        self.assertEqual(Ride.objects.active().count(), 0)
+        self.assertEqual(list(Ride.objects.cancelled()), [self.ride])
+        self.assertEqual(Ride.objects.completed().count(), 0)
+
+    def test_for_date_results_and_fast(self):
+        self.assertEqual(
+            Ride.objects.for_date(date(2026, 9, 15)).count(), 1
+        )
+        self.assertEqual(
+            Ride.objects.for_date(date(2026, 9, 16)).count(), 0
+        )
+        self.assertEqual(Ride.objects.with_results().count(), 1)
+        self.assertEqual(Ride.objects.without_results().count(), 0)
+        self.assertEqual(Ride.objects.fast(Decimal("20")).count(), 1)
+        self.assertEqual(Ride.objects.fast(Decimal("30")).count(), 0)
+
+    def test_available_on_excludes_active_rides(self):
+        day = date(2026, 9, 15)
+        self.assertEqual(
+            list(Route.objects.available_on(day)),
+            [self.route_flat],
+        )
+
+        self.ride.status = Ride.Status.CANCELLED
+        self.ride.save(update_fields=["status"])
+        self.assertEqual(
+            set(Route.objects.available_on(day)),
+            {self.route_hilly, self.route_flat},
+        )
+
+
+class RouteAvailabilityViewTest(BaseDataTestCase):
+    def test_available_on_filter_in_browser(self):
+        response = self.client.get(
+            reverse("velotrack:routes"), {"available_on": "2026-09-15"}
+        )
+        self.assertEqual(
+            [route.pk for route in response.context["routes"]],
+            [self.route_flat.pk],
+        )
+
+        invalid = self.client.get(
+            reverse("velotrack:routes"), {"available_on": "15.09.2026"}
+        )
+        self.assertContains(invalid, "Дата должна быть в формате")
+        self.assertEqual(
+            len(invalid.context["routes"]), 2
+        )
+
+
+class RideStatusViewTest(BaseDataTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.cancelled = Ride.objects.create(
+            route=cls.route_flat,
+            rider="Отменённая",
+            date=date(2026, 10, 10),
+            duration_min=20,
+            status=Ride.Status.CANCELLED,
+        )
+        cls.completed = Ride.objects.create(
+            route=cls.route_flat,
+            rider="Завершённая",
+            date=date(2026, 10, 11),
+            duration_min=45,
+            status=Ride.Status.COMPLETED,
+        )
+
+    def test_status_filter_in_browser(self):
+        expected = {
+            Ride.Status.ACTIVE: {self.ride.pk},
+            Ride.Status.CANCELLED: {self.cancelled.pk},
+            Ride.Status.COMPLETED: {self.completed.pk},
+        }
+        for status, expected_ids in expected.items():
+            response = self.client.get(
+                reverse("velotrack:rides"), {"status": status}
+            )
+            self.assertEqual(
+                {row["ride"].pk for row in response.context["ride_rows"]},
+                expected_ids,
+            )
+
+    def test_unknown_status_shows_message(self):
+        response = self.client.get(
+            reverse("velotrack:rides"), {"status": "потеряна"}
+        )
+        self.assertContains(response, "Неизвестный статус поездки")
+        self.assertEqual(
+            len(response.context["ride_rows"]), 3
+        )
+
+
+class DashboardStatusStatsTest(BaseDataTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.ride.status = Ride.Status.CANCELLED
+        cls.ride.save(update_fields=["status"])
+        Ride.objects.create(
+            route=cls.route_flat,
+            rider="Завершённая",
+            date=date(2026, 10, 12),
+            duration_min=40,
+            status=Ride.Status.COMPLETED,
+        )
+
+    def test_status_stats_aggregate(self):
+        from .services import DashboardService
+
+        stats = DashboardService.status_stats()
+        self.assertEqual(stats["active_count"], 0)
+        self.assertEqual(stats["cancelled_count"], 1)
+        self.assertEqual(stats["completed_count"], 1)
+
+        groups = {
+            item["value"]: item["count"]
+            for item in DashboardService.status_groups()
+        }
+        self.assertEqual(groups["active"], 0)
+        self.assertEqual(groups["cancelled"], 1)
+        self.assertEqual(groups["completed"], 1)
+
+    def test_index_renders_status_groups(self):
+        response = self.client.get(reverse("velotrack:index"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["cancelled_count"], 1)
+        self.assertContains(response, "Отменена")
+        self.assertContains(response, "Завершена")
+
+
+class ContextProcessorTest(BaseDataTestCase):
+    def test_common_context_on_multiple_pages(self):
+        for url in (
+            reverse("velotrack:index"),
+            reverse("velotrack:routes"),
+            reverse("velotrack:rides"),
+        ):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context["site_name"], "VeloTrack")
+            self.assertEqual(response.context["routes_total"], 2)
+            self.assertEqual(response.context["rides_total"], 1)
+            self.assertContains(response, "Общие данные")
+
+
+class AdminConfigurationTest(BaseDataTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.admin_user = get_user_model().objects.create_superuser(
+            username="admin",
+            password="secret123",
+            email="admin@example.com",
+        )
+
+    def test_admin_options_and_inlines(self):
+        from django.contrib import admin as django_admin
+
+        from .admin import RideAdmin, RideInline, RouteAdmin
+
+        for model in (Route, Ride, Result):
+            self.assertTrue(django_admin.site.is_registered(model))
+
+        self.assertIn("status", RideAdmin.list_display)
+        self.assertIn("status", RideAdmin.list_editable)
+        self.assertIn("status", RideAdmin.list_filter)
+        self.assertEqual(RideAdmin.list_per_page, 20)
+        self.assertIn("mark_active", RideAdmin.actions)
+        self.assertIn("mark_cancelled", RideAdmin.actions)
+        self.assertIn("mark_completed", RideAdmin.actions)
+
+        self.assertIn(RideInline, RouteAdmin.inlines)
+        self.assertIn("slug", RouteAdmin.readonly_fields)
+        self.assertIn("is_long", RouteAdmin.readonly_fields)
+        self.assertIn("elevation_gain_m", RouteAdmin.list_editable)
+
+    def test_admin_changelists_open(self):
+        self.client.force_login(self.admin_user)
+        for name in (
+            "admin:velotrack_route_changelist",
+            "admin:velotrack_ride_changelist",
+            "admin:velotrack_result_changelist",
+        ):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 200, name)
+
+    def test_admin_bulk_action_changes_status(self):
+        self.client.force_login(self.admin_user)
+        response = self.client.post(
+            reverse("admin:velotrack_ride_changelist"),
+            {
+                "action": "mark_cancelled",
+                "_selected_action": [self.ride.pk],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.ride.refresh_from_db()
+        self.assertEqual(self.ride.status, Ride.Status.CANCELLED)
 
 
 class BestViewTest(BaseDataTestCase):
@@ -731,6 +989,93 @@ class APITestCase(BaseDataTestCase):
         self.assertEqual(method.status_code, 405)
 
 
+class APIStatusAndSlugTest(BaseDataTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.user = get_user_model().objects.create_user(
+            username="status_user",
+            password="secret123",
+        )
+        cls.auth = basic_auth("status_user", "secret123")
+        cls.ride.created_by = cls.user
+        cls.ride.save(update_fields=["created_by"])
+
+    def test_ride_representation_has_status(self):
+        payload = self.client.get(
+            reverse("api:ride_detail", args=[self.ride.pk])
+        ).json()
+        self.assertEqual(payload["status"], Ride.Status.ACTIVE)
+        self.assertEqual(payload["status_label"], "Активна")
+
+    def test_ride_status_filter_and_invalid_value(self):
+        self.ride.status = Ride.Status.CANCELLED
+        self.ride.save(update_fields=["status"])
+
+        cancelled = self.client.get(
+            reverse("api:rides"), {"status": "cancelled"}
+        ).json()
+        self.assertEqual(cancelled["count"], 1)
+        self.assertEqual(cancelled["results"][0]["id"], self.ride.pk)
+
+        active = self.client.get(
+            reverse("api:rides"), {"status": "active"}
+        ).json()
+        self.assertEqual(active["count"], 0)
+
+        invalid = self.client.get(
+            reverse("api:rides"), {"status": "lost"}
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("status", invalid.json()["error"]["details"])
+
+    def test_create_ride_with_status_and_patch(self):
+        response = self.client.post(
+            reverse("api:rides"),
+            data=json.dumps({
+                "route_id": self.route_flat.pk,
+                "rider": "Статусный",
+                "date": "2026-10-10",
+                "duration_min": 40,
+                "status": "completed",
+            }),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=self.auth,
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["status"], "completed")
+
+        ride_id = response.json()["id"]
+        patched = self.client.patch(
+            reverse("api:ride_detail", args=[ride_id]),
+            data=json.dumps({"status": "cancelled"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=self.auth,
+        )
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.json()["status"], "cancelled")
+
+    def test_route_representation_has_slug_and_generated_flag(self):
+        payload = self.client.get(
+            reverse("api:route_detail", args=[self.route_flat.pk])
+        ).json()
+        self.assertEqual(payload["slug"], self.route_flat.slug)
+        self.assertTrue(payload["is_long"])
+        self.assertEqual(payload["url"], self.route_flat.get_absolute_url())
+
+    def test_routes_available_on_filter(self):
+        payload = self.client.get(
+            reverse("api:routes"), {"available_on": "2026-09-15"}
+        ).json()
+        self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["results"][0]["id"], self.route_flat.pk)
+
+        invalid = self.client.get(
+            reverse("api:routes"), {"available_on": "not-a-date"}
+        )
+        self.assertEqual(invalid.status_code, 400)
+
+
 class APIThrottleTest(BaseDataTestCase):
     def setUp(self):
         cache.clear()
@@ -783,6 +1128,9 @@ class ManagementCommandTest(BaseDataTestCase):
 
         from django.core.management import call_command
 
+        self.ride.status = Ride.Status.CANCELLED
+        self.ride.save(update_fields=["status"])
+
         with tempfile.TemporaryDirectory() as tmpdir:
             call_command("export_json", data_dir=tmpdir, verbosity=0)
             with open(
@@ -800,6 +1148,9 @@ class ManagementCommandTest(BaseDataTestCase):
             self.assertEqual(
                 rides_payload[0]["route_title"], "Крылатские холмы"
             )
+            self.assertEqual(
+                rides_payload[0]["status"], Ride.Status.CANCELLED
+            )
             Result.objects.all().delete()
             Ride.objects.all().delete()
             Route.objects.all().delete()
@@ -810,3 +1161,8 @@ class ManagementCommandTest(BaseDataTestCase):
             self.assertEqual(Route.objects.count(), 2)
             self.assertEqual(Ride.objects.count(), 1)
             self.assertEqual(Result.objects.count(), 1)
+            imported_ride = Ride.objects.get(pk=self.ride.pk)
+            self.assertEqual(imported_ride.status, Ride.Status.CANCELLED)
+            self.assertTrue(
+                Route.objects.exclude(slug="").count() == 2
+            )

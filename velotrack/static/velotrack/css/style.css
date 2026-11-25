@@ -301,6 +301,51 @@ h2 {
     background: #6b7280;
 }
 
+.badge-long {
+    background: #2f5597;
+    margin-left: 6px;
+}
+
+/* Статусы поездок */
+.status-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.status-active {
+    background: #e7f4ea;
+    color: #256b3a;
+}
+
+.status-cancelled {
+    background: #fdecec;
+    color: #b23c3c;
+}
+
+.status-completed {
+    background: #e8eef8;
+    color: #2f5597;
+}
+
+.status-stats {
+    margin-top: -8px;
+}
+
+.status-stats .status-active .stat-value {
+    color: #256b3a;
+}
+
+.status-stats .status-cancelled .stat-value {
+    color: #b23c3c;
+}
+
+.status-stats .status-completed .stat-value {
+    color: #2f5597;
+}
+
 .zone {
     display: inline-block;
     background: #fdecec;

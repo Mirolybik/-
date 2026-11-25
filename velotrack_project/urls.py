@@ -4,6 +4,7 @@
 и подключены под собственным пространством имён ``velotrack``.
 REST API подключено под префиксом ``/api/v1/``.
 """
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
@@ -16,3 +17,6 @@ urlpatterns = [
     path('api/v1/', include('velotrack.api.urls')),
     path('', include('velotrack.urls')),
 ]
+
+if getattr(settings, "DEBUG_TOOLBAR_ENABLED", False):
+    urlpatterns += [path("__debug__/", include("debug_toolbar.urls"))]

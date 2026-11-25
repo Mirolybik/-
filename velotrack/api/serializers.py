@@ -4,7 +4,7 @@ import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from velotrack.models import Route
+from velotrack.models import Ride, Route
 
 
 class ValidationFailure(Exception):
@@ -135,6 +135,20 @@ class BaseSerializer:
         return normalized
 
     @staticmethod
+    def _as_status(value, field: str, errors: dict) -> str:
+        if not isinstance(value, str):
+            errors[field] = "Ожидалась строка."
+            return Ride.Status.ACTIVE.value
+        normalized = value.strip()
+        if normalized not in Ride.Status.values:
+            errors[field] = (
+                "Допустимые значения: "
+                + ", ".join(Ride.Status.values)
+                + "."
+            )
+        return normalized
+
+    @staticmethod
     def _check_object(data) -> None:
         if not isinstance(data, dict):
             raise ValidationFailure({"body": "Ожидался JSON-объект."})
@@ -232,6 +246,13 @@ class RideSerializer(BaseSerializer):
             )
         elif not partial:
             errors["duration_min"] = "Обязательное поле."
+
+        if "status" in data:
+            payload["status"] = cls._as_status(
+                data.get("status"), "status", errors
+            )
+        elif not partial:
+            payload["status"] = Ride.Status.ACTIVE.value
 
         has_avg_hr = "avg_hr" in data
         has_max_hr = "max_hr" in data

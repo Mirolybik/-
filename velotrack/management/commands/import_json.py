@@ -112,6 +112,11 @@ class Command(BaseCommand):
                             "rider": str(item["rider"])[:80],
                             "date": date.fromisoformat(str(item["date"])),
                             "duration_min": int(item["duration_min"]),
+                            "status": (
+                                item.get("status")
+                                if item.get("status") in Ride.Status.values
+                                else Ride.Status.ACTIVE
+                            ),
                         },
                     )
                 except (KeyError, TypeError, ValueError) as exc:

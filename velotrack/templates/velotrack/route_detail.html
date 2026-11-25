@@ -21,6 +21,8 @@
         <dl class="param-list">
             <dt>ID</dt>
             <dd>{{ route.id }}</dd>
+            <dt>Slug</dt>
+            <dd><code>{{ route.slug }}</code></dd>
             <dt>Дистанция</dt>
             <dd>{{ route.distance_km|floatformat:1 }} км</dd>
             <dt>Набор высоты</dt>
@@ -29,6 +31,8 @@
             <dd><span class="badge badge-{{ route.surface|surface_slug }}">{{ route.surface }}</span></dd>
             <dt>Средний уклон</dt>
             <dd>{{ route.elevation_gain_m|format_speed }} м на 1 км</dd>
+            <dt>Длинный маршрут</dt>
+            <dd>{% if route.is_long %}да (от 20 км){% else %}нет{% endif %}</dd>
         </dl>
     </div>
 
@@ -49,6 +53,7 @@
                 <th>ID</th>
                 <th>Дата</th>
                 <th>Райдер</th>
+                <th>Статус</th>
                 <th>Маршрут</th>
                 <th>Длительность</th>
                 <th>Ср. скорость, км/ч</th>

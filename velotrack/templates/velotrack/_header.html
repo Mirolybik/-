@@ -4,8 +4,8 @@
         <a class="brand" href="{% url 'velotrack:index' %}">
             <img src="{% static 'velotrack/img/logo.svg' %}" alt="Логотип VeloTrack" class="brand-logo">
             <span class="brand-text">
-                <strong>VeloTrack</strong>
-                <small>мониторинг велопоездок</small>
+                <strong>{{ site_name|default:"VeloTrack" }}</strong>
+                <small>{{ site_tagline|default:"мониторинг велопоездок" }}</small>
             </span>
         </a>
 

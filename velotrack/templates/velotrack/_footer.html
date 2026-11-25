@@ -1,7 +1,8 @@
 <footer class="site-footer">
     <div class="container footer-inner">
-        <p>VeloTrack — учебный проект. Данные хранятся в БД Django;
+        <p>{{ site_name|default:"VeloTrack" }} — учебный проект. Данные хранятся в БД Django;
             JSON-файлы используются для CLI и импорта/экспорта.</p>
+        <p class="hint">Общие данные: маршрутов — {{ routes_total }}, поездок — {{ rides_total }}.</p>
         <p class="footer-meta">
             <span class="api-status" data-api-health data-api-url="/api/v1/health/">
                 API: <span class="api-status-value">проверка…</span>

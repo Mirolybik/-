@@ -5,8 +5,11 @@
     <td>{{ row.ride.date|ru_date }}</td>
     <td>{{ row.ride.rider }}</td>
     <td>
+        <span class="status-badge status-{{ row.ride.status }}">{{ row.ride.get_status_display }}</span>
+    </td>
+    <td>
         {% if row.route %}
-            <a href="{% url 'velotrack:route_detail' row.route.id %}">{{ row.route.title }}</a>
+            <a href="{{ row.route.get_absolute_url }}">{{ row.route.title }}</a>
         {% else %}
             <span class="missing">маршрут удалён</span>
         {% endif %}

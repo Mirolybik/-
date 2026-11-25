@@ -201,6 +201,11 @@ class RouteCollectionAPIView(APIView):
         if request.GET.get("without_rides") in ("1", "true", "yes"):
             # exclude() оставляет только маршруты без поездок.
             queryset = queryset.exclude(rides__isnull=False)
+        available_on = params.date("available_on")
+        if available_on is not None:
+            # Менеджер RouteQuerySet исключает маршруты с активными
+            # поездками на выбранную дату.
+            queryset = queryset.available_on(available_on)
         ordering = OrderingSerializer.parse(
             request,
             {"distance_km", "elevation_gain_m", "title", "created_at", "id"},
@@ -305,6 +310,22 @@ class RideCollectionAPIView(APIView):
         date_to = params.date("date_to")
         if date_to is not None:
             queryset = queryset.filter(date__lte=date_to)
+        status_value = request.GET.get("status", "").strip()
+        if status_value:
+            if status_value not in Ride.Status.values:
+                raise ValidationFailure({
+                    "status": (
+                        "Допустимые значения: "
+                        + ", ".join(Ride.Status.values)
+                        + "."
+                    )
+                })
+            if status_value == Ride.Status.ACTIVE:
+                queryset = queryset.active()
+            elif status_value == Ride.Status.CANCELLED:
+                queryset = queryset.cancelled()
+            else:
+                queryset = queryset.completed()
         min_speed = params.decimal("min_speed", minimum=Decimal("0"))
         if min_speed is not None:
             # Фильтрация по полю связанной модели: Ride -> Result.

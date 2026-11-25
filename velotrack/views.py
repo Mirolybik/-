@@ -5,6 +5,7 @@ URL сохранены совместимыми с предыдущей верс
 """
 
 import logging
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.core.paginator import Paginator
@@ -67,6 +68,8 @@ class IndexView(RecordContextMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context.update(DashboardService.stats())
+        context.update(DashboardService.status_stats())
+        context["status_groups"] = DashboardService.status_groups()
         context.update(self.get_record_context())
         return context
 
@@ -126,8 +129,25 @@ class RouteListView(SafePaginationMixin, ListView):
             # exclude() оставляет маршруты, у которых нет ни одной поездки.
             queryset = queryset.exclude(rides__isnull=False)
 
+        available_on = self._parse_available_on()
+        if available_on is not None:
+            # Маршруты без активных поездок на выбранную дату.
+            queryset = queryset.available_on(available_on)
+
         ordering = self._get_ordering()
         return queryset.order_by(ordering, "id")
+
+    def _parse_available_on(self):
+        raw = self.request.GET.get("available_on", "").strip()
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            self.filter_errors.append(
+                "Дата должна быть в формате ГГГГ-ММ-ДД."
+            )
+            return None
 
     def _get_ordering(self) -> str:
         ordering = self.request.GET.get("ordering", "distance_km").strip()
@@ -154,6 +174,7 @@ class RouteListView(SafePaginationMixin, ListView):
             "min_distance": self.request.GET.get("min_distance", ""),
             "max_distance": self.request.GET.get("max_distance", ""),
             "without_rides": self.request.GET.get("without_rides") == "1",
+            "available_on": self.request.GET.get("available_on", ""),
             "ordering": self.request.GET.get("ordering", "distance_km"),
             "surface_choices": Route.Surface.choices,
             "ordering_choices": self._ordering_choices(),
@@ -166,8 +187,11 @@ class RouteDetailView(DetailView):
     template_name = "velotrack/route_detail.html"
     context_object_name = "route"
     pk_url_kwarg = "route_id"
+    slug_url_kwarg = "slug"
 
     def get_object(self, queryset=None):
+        if "slug" in self.kwargs:
+            return get_object_or_404(Route, slug=self.kwargs["slug"])
         return get_object_or_404(Route, pk=self.kwargs["route_id"])
 
     def get_context_data(self, **kwargs):
@@ -226,6 +250,17 @@ class RideListView(SafePaginationMixin, ListView):
         if date_to is not None:
             queryset = queryset.filter(date__lte=date_to)
 
+        status = self.request.GET.get("status", "").strip()
+        if status:
+            if status == Ride.Status.ACTIVE:
+                queryset = queryset.active()
+            elif status == Ride.Status.CANCELLED:
+                queryset = queryset.cancelled()
+            elif status == Ride.Status.COMPLETED:
+                queryset = queryset.completed()
+            else:
+                self.filter_errors.append("Неизвестный статус поездки.")
+
         has_result = self.request.GET.get("has_result", "").strip()
         if has_result == "yes":
             # exclude() убирает поездки без результата.
@@ -246,8 +281,6 @@ class RideListView(SafePaginationMixin, ListView):
         return queryset.order_by(ordering, "id")
 
     def _parse_filter_date(self, name: str):
-        from datetime import date
-
         raw = self.request.GET.get(name, "").strip()
         if not raw:
             return None
@@ -298,6 +331,8 @@ class RideListView(SafePaginationMixin, ListView):
             "route_id": self.request.GET.get("route", ""),
             "date_from": self.request.GET.get("date_from", ""),
             "date_to": self.request.GET.get("date_to", ""),
+            "status": self.request.GET.get("status", ""),
+            "status_choices": Ride.Status.choices,
             "has_result": self.request.GET.get("has_result", ""),
             "min_speed": self.request.GET.get("min_speed", ""),
             "ordering": self.request.GET.get("ordering", "-date"),

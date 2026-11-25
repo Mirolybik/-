@@ -10,6 +10,11 @@ urlpatterns = [
     path(
         "routes/<int:route_id>/",
         views.RouteDetailView.as_view(),
+        name="route_detail_by_id",
+    ),
+    path(
+        "routes/<slug:slug>/",
+        views.RouteDetailView.as_view(),
         name="route_detail",
     ),
     path("rides/", views.RideListView.as_view(), name="rides"),

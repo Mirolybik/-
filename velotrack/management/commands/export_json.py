@@ -50,6 +50,7 @@ class Command(BaseCommand):
                 "date",
                 "duration_min",
                 "rider",
+                "status",
             )
         )
         for ride in rides:

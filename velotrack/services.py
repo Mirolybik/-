@@ -2,10 +2,10 @@
 
 from decimal import Decimal
 
-from django.db.models import Count
+from django.db.models import Count, Q
 
 from .calculations import RideCalculator
-from .models import Result, Ride, Route
+from .models import Result, Ride, RideStatus, Route
 
 
 class ResultService:
@@ -92,3 +92,35 @@ class DashboardService:
             rides_count=Count("rides", distinct=True),
             results_count=Count("rides__result", distinct=True),
         )
+
+    @staticmethod
+    def status_stats() -> dict:
+        """Количество поездок в каждом статусе одним aggregate-запросом.
+
+        ``Count(..., filter=Q(...))`` превращается в SQL-конструкцию
+        ``COUNT(...) FILTER (WHERE ...)``: база проходит по таблице один раз
+        и считает сразу все статусы.
+        """
+        aggregates = {
+            f"{status}_count": Count("id", filter=Q(status=status))
+            for status in RideStatus.values
+        }
+        return Ride.objects.aggregate(**aggregates)
+
+    @staticmethod
+    def status_groups() -> list[dict]:
+        """Групповая статистика: статус, подпись и количество поездок."""
+        counted = {
+            row["status"]: row["total"]
+            for row in Ride.objects.values("status").annotate(
+                total=Count("id")
+            )
+        }
+        return [
+            {
+                "value": value,
+                "label": label,
+                "count": counted.get(value, 0),
+            }
+            for value, label in Ride.Status.choices
+        ]

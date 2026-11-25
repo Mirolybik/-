@@ -40,6 +40,16 @@
         </label>
 
         <label class="filter-field">
+            <span>Статус</span>
+            <select name="status">
+                <option value="">любой</option>
+                {% for value, label in status_choices %}
+                <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label class="filter-field">
             <span>Результат</span>
             <select name="has_result">
                 <option value="">неважно</option>
@@ -85,6 +95,7 @@
             <th>ID</th>
             <th>Дата</th>
             <th>Райдер</th>
+            <th>Статус</th>
             <th>Маршрут</th>
             <th>Длительность</th>
             <th>Ср. скорость, км/ч</th>
