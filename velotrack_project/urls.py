@@ -12,7 +12,7 @@ from velotrack.views import HealthView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('accounts/', include('django.contrib.auth.urls')),
+    path('accounts/', include('users.urls')),
     path('health/', HealthView.as_view(), name='health'),
     path('api/v1/', include('velotrack.api.urls')),
     path('', include('velotrack.urls')),

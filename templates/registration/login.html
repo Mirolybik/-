@@ -1,0 +1,48 @@
+{% extends "velotrack/base.html" %}
+
+{% block title %}Вход — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / Вход
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="panel auth-panel">
+    <h1>Вход в VeloTrack</h1>
+    <p class="hint">
+        Аккаунт нужен для доступа к личным поездкам, профилю и операциям
+        изменения через API.
+    </p>
+
+    {% for error in form.non_field_errors %}
+        <p class="form-error">{{ error }}</p>
+    {% endfor %}
+
+    <form method="post" class="auth-form">
+        {% csrf_token %}
+
+        <label for="{{ form.username.id_for_label }}">Имя пользователя</label>
+        {{ form.username }}
+        {% for error in form.username.errors %}
+            <p class="form-error">{{ error }}</p>
+        {% endfor %}
+
+        <label for="{{ form.password.id_for_label }}">Пароль</label>
+        {{ form.password }}
+        {% for error in form.password.errors %}
+            <p class="form-error">{{ error }}</p>
+        {% endfor %}
+
+        <input type="hidden" name="next" value="{{ next }}">
+        <button class="button" type="submit">Войти</button>
+    </form>
+
+    <p class="hint auth-links">
+        <a href="{% url 'users:password_reset' %}">Забыли пароль?</a>
+        <span>·</span>
+        <a href="{% url 'users:register' %}">Зарегистрироваться</a>
+    </p>
+</section>
+{% endblock %}

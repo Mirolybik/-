@@ -21,6 +21,11 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 - определение свободных маршрутов на выбранную дату;
 - определение рекорда средней скорости;
 - веб-интерфейс на Django-шаблонах и контекстный процессор общих данных;
+- пользовательская модель `users.User` на основе `AbstractUser`, регистрация,
+  вход/выход, профиль, смена и восстановление пароля;
+- разграничение доступа: личные поездки владельца и роль «Менеджер поездок»;
+- файловый почтовый backend: письма для сброса пароля сохраняются в
+  `sent_emails/`;
 - REST API с фильтрами, пагинацией, валидацией и Basic-аутентификацией;
 - настроенная админка Django: inline-связи, фильтры, поиск, массовые действия;
 - Django Debug Toolbar в режиме разработки;
@@ -44,11 +49,20 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 │   ├── run.sh               # запуск CLI
 │   └── README.md            # документация CLI
 ├── manage.py
+├── templates/               # проектные шаблоны регистрации и паролей
 ├── velotrack_project/       # настройки Django, корневые URL
+├── users/
+│   ├── models.py            # User(AbstractUser) с полем name
+│   ├── forms.py             # регистрация, вход, профиль
+│   ├── views.py             # регистрация и профиль
+│   ├── urls.py              # вход, выход, пароли, регистрация
+│   ├── admin.py             # CustomUserAdmin и inline поездок
+│   └── context_processors.py# признак is_manager для шаблонов
 ├── velotrack/
 │   ├── models.py            # Route, Ride, Result, статусы и QuerySet-менеджеры
 │   ├── calculations.py      # RideCalculator
 │   ├── services.py          # ResultService, RideService, DashboardService
+│   ├── forms.py             # RideForm
 │   ├── context_processors.py# общие данные для всех шаблонов
 │   ├── utils.py             # транслитерация slug
 │   ├── debug.py             # условие показа Debug Toolbar
@@ -221,12 +235,16 @@ Ride.objects.fast(Decimal("20"))
   «Активна», «Отменена», «Завершена», `list_per_page`, `date_hierarchy`.
 - `ResultAdmin`: сортировка по скорости, фильтр по пульсовой зоне, пересчёт
   результата при сохранении.
+- `CustomUserAdmin` (`users/admin.py`): столбцы `name`, `email`, число групп,
+  поиск по логину/имени/почте, inline созданных пользователем поездок,
+  стандартные `fieldsets`/`add_fieldsets` с дополнительным полем `name`.
 
 ## Запуск
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate        # bash / zsh
+# source .venv/bin/activate.fish # fish
 pip install -r requirements.txt
 
 python manage.py migrate
@@ -234,6 +252,32 @@ python manage.py import_json --if-empty   # перенести cli/data/*.json �
 python manage.py createsuperuser          # для админки и API
 python manage.py runserver
 # http://127.0.0.1:8000/
+```
+
+Если активация не сработала (например, в fish попытались выполнить
+bash-скрипт `activate`), активировать окружение не обязательно: вызывайте
+интерпретатор venv напрямую.
+
+```bash
+.venv/bin/python manage.py check
+.venv/bin/python manage.py shell
+.venv/bin/python manage.py runserver
+.venv/bin/python -m pytest -q
+```
+
+`./run.sh` тоже использует `.venv/bin/python` напрямую, поэтому работает без
+активации.
+
+Если база создавалась до появления пользовательской модели (в ней была
+стандартная таблица `auth_user`), переключение на `AUTH_USER_MODEL='users.User'`
+требует пересоздания локальной БД. Сделайте резервную копию, затем:
+
+```bash
+cp db.sqlite3 db.sqlite3.backup
+rm db.sqlite3
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py import_json --if-empty
+.venv/bin/python manage.py createsuperuser
 ```
 
 Скрипт `run.sh` запускает dev-сервер на порту 8001:
@@ -276,8 +320,19 @@ python manage.py export_json
 | Карточка маршрута | `/routes/<slug>/` | `velotrack:route_detail` |
 | Карточка по id (совместимость) | `/routes/<id>/` | `velotrack:route_detail_by_id` |
 | Поездки и телеметрия | `/rides/` | `velotrack:rides` |
+| Мои поездки | `/my/rides/` | `velotrack:my_rides` |
+| Создание поездки | `/rides/create/` | `velotrack:ride_create` |
+| Карточка поездки | `/rides/<id>/` | `velotrack:ride_detail` |
+| Редактирование поездки | `/rides/<id>/edit/` | `velotrack:ride_update` |
+| Отмена поездки (POST) | `/rides/<id>/cancel/` | `velotrack:ride_cancel` |
 | Рекорд скорости | `/best/` | `velotrack:best` |
-| Вход | `/accounts/login/` | `login` |
+| Вход | `/accounts/login/` | `users:login` |
+| Выход (POST) | `/accounts/logout/` | `users:logout` |
+| Регистрация | `/accounts/register/` | `users:register` |
+| Регистрация завершена | `/accounts/register/done/` | `users:register_done` |
+| Профиль | `/accounts/profile/` | `users:profile` |
+| Смена пароля | `/accounts/password-change/` | `users:password_change` |
+| Восстановление пароля | `/accounts/password-reset/` | `users:password_reset` |
 | Админка | `/admin/` | — |
 | Healthcheck | `/health/` | `health` |
 | REST API | `/api/v1/` | `api:index` |
@@ -289,6 +344,69 @@ python manage.py export_json
 
 Фильтры страницы поездок: `rider`, `route`, `date_from`, `date_to`, `status`,
 `has_result`, `min_speed`, `ordering`, `page`.
+
+## Пользователи и аутентификация
+
+Учётные записи хранятся в пользовательской модели `users.User`, наследующей
+`AbstractUser`. Дополнительное поле `name` используется для отображения имени;
+`AUTH_USER_MODEL = 'users.User'` связывает модель с `Ride.created_by` и
+административной панелью.
+
+Основные настройки:
+
+```python
+AUTH_USER_MODEL = 'users.User'
+LOGIN_URL = 'users:login'
+LOGIN_REDIRECT_URL = 'velotrack:index'
+LOGOUT_REDIRECT_URL = 'velotrack:index'
+```
+
+- регистрация — `CustomUserCreationForm` (`username`, `name`, `email`,
+  пароль и подтверждение) и `CreateView`;
+- вход и выход — встроенные `LoginView` / `LogoutView`;
+- профиль — `UserProfileForm` с полями `name` и `email`; логин только
+  отображается и не редактируется;
+- пароли — встроенные `PasswordChangeView`, `PasswordResetView`,
+  `PasswordResetConfirmView` и сопутствующие представления;
+- письма для сброса пароля сохраняются файловым backend-ом в `sent_emails/`
+  (каталог добавлен в `.gitignore`).
+
+Разграничение доступа:
+
+- `/rides/` остаётся публичной витриной поездок и телеметрии, а
+  `/my/rides/` требует входа и показывает только записи `created_by=user`;
+- создание, редактирование, просмотр карточки и отмена поездки требуют
+  авторизации; чужая поездка не попадает в queryset и даёт 404;
+- владелец новой поездки назначается на сервере в `form_valid()`;
+- участники группы «Менеджеры поездок» получают разрешения
+  `view_ride`, `change_ride`, `cancel_ride` и могут работать с любыми
+  поездками;
+- главная страница, маршруты, рекорд и API сохраняют прежнюю доступность.
+
+Для демонстрации доступа удобно создать двух пользователей и менеджера:
+
+```bash
+.venv/bin/python manage.py shell -c "
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+User = get_user_model()
+for username, name, email in [
+    ('demo1', 'Пользователь А', 'demo1@example.com'),
+    ('demo2', 'Пользователь Б', 'demo2@example.com'),
+    ('manager', 'Менеджер', 'manager@example.com'),
+]:
+    user, _ = User.objects.get_or_create(
+        username=username,
+        defaults={'name': name, 'email': email},
+    )
+    user.set_password('DemoPass123!')
+    user.save()
+User.objects.get(username='manager').groups.add(
+    Group.objects.get(name='Менеджеры поездок')
+)
+print('Готово: demo1, demo2, manager / DemoPass123!')
+"
+```
 
 ## REST API
 
@@ -338,12 +456,14 @@ curl -u admin:password -X POST http://127.0.0.1:8000/api/v1/rides/ \
 ## Тесты
 
 ```bash
-python manage.py test velotrack # только тесты Django
-pytest -v                       # все тесты: Django + CLI
-flake8 . --extend-exclude=.venv # стиль кода
+.venv/bin/python manage.py check
+.venv/bin/python manage.py makemigrations --check --dry-run
+.venv/bin/python manage.py test velotrack # только тесты Django
+.venv/bin/python -m pytest -v             # все тесты: Django + CLI
+.venv/bin/python -m flake8 . --extend-exclude=.venv
 
 cd cli
-.venv/bin/pytest -q             # только бизнес-логика CLI
+.venv/bin/python -m pytest -q             # только бизнес-логика CLI
 ```
 
 ## Деплой

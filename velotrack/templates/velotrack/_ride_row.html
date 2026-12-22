@@ -32,4 +32,21 @@
             <span class="missing">—</span>
         {% endif %}
     </td>
+    {% if show_actions %}
+    <td class="row-actions">
+        {% if is_manager %}
+            <a href="{% url 'velotrack:ride_detail' row.ride.pk %}">Открыть</a>
+            {% if row.ride.status == "active" %}
+                <a href="{% url 'velotrack:ride_update' row.ride.pk %}">Изменить</a>
+            {% endif %}
+        {% elif request.user.is_authenticated and row.ride.created_by_id == request.user.id %}
+            <a href="{% url 'velotrack:ride_detail' row.ride.pk %}">Открыть</a>
+            {% if row.ride.status == "active" %}
+                <a href="{% url 'velotrack:ride_update' row.ride.pk %}">Изменить</a>
+            {% endif %}
+        {% else %}
+            <span class="missing">—</span>
+        {% endif %}
+    </td>
+    {% endif %}
 </tr>

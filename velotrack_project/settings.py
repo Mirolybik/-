@@ -51,8 +51,12 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'users.apps.UsersConfig',
     'velotrack',
 ]
+
+# Пользовательская модель вместо django.contrib.auth.models.User.
+AUTH_USER_MODEL = 'users.User'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -69,7 +73,9 @@ ROOT_URLCONF = 'velotrack_project.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        # Проектные шаблоны должны перекрывать одноимённые шаблоны
+        # django.contrib.admin (например, registration/password_reset_*.html).
+        'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -77,6 +83,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'velotrack.context_processors.velotrack_context',
+                'users.context_processors.navigation_context',
             ],
         },
     },
@@ -138,9 +145,9 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
-LOGIN_URL = 'login'
-LOGIN_REDIRECT_URL = '/'
-LOGOUT_REDIRECT_URL = '/'
+LOGIN_URL = 'users:login'
+LOGIN_REDIRECT_URL = 'velotrack:index'
+LOGOUT_REDIRECT_URL = 'velotrack:index'
 
 LANGUAGE_CODE = 'ru'
 TIME_ZONE = 'Europe/Moscow'
@@ -217,9 +224,13 @@ LOGGING = {
     },
 }
 
-# Email
+# Email. При разработке письма не отправляются по сети, а сохраняются
+# в каталог sent_emails файловым backend-ом Django. В Django 6 путь
+# передаётся через OPTIONS, а не через устаревший EMAIL_FILE_PATH.
+DEFAULT_FROM_EMAIL = 'velotrack@example.com'
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': 'django.core.mail.backends.filebased.EmailBackend',
+        'OPTIONS': {'file_path': BASE_DIR / 'sent_emails'},
     },
 }

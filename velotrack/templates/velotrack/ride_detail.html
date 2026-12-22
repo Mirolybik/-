@@ -1,0 +1,74 @@
+{% extends "velotrack/base.html" %}
+{% load velotrack_filters %}
+
+{% block title %}Поездка #{{ ride.pk }} — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> /
+    <a href="{% url 'velotrack:rides' %}">Поездки</a> /
+    <a href="{% url 'velotrack:my_rides' %}">Мои поездки</a> /
+    Поездка #{{ ride.pk }}
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="panel">
+    <h1>Поездка #{{ ride.pk }}</h1>
+    <p>
+        <span class="status-badge status-{{ ride.status }}">
+            {{ ride.get_status_display }}
+        </span>
+    </p>
+
+    <dl class="param-list">
+        <dt>Райдер</dt>
+        <dd>{{ ride.rider }}</dd>
+        <dt>Дата</dt>
+        <dd>{{ ride.date|ru_date }}</dd>
+        <dt>Маршрут</dt>
+        <dd>
+            <a href="{{ ride.route.get_absolute_url }}">{{ ride.route.title }}</a>
+            ({{ ride.route.distance_km|floatformat:1 }} км)
+        </dd>
+        <dt>Длительность</dt>
+        <dd>{{ ride.duration_min }} мин</dd>
+        <dt>Владелец</dt>
+        <dd>{{ ride.created_by|default:"не указан" }}</dd>
+        {% if result %}
+            <dt>Средняя скорость</dt>
+            <dd>{{ result.avg_speed_kmh|format_speed }} км/ч</dd>
+            <dt>Пульс</dt>
+            <dd>{{ result.avg_hr }} / {{ result.max_hr }}</dd>
+            <dt>Пульсовая зона</dt>
+            <dd>{{ result.hr_zone }}</dd>
+            <dt>Калории</dt>
+            <dd>{{ result.calories }}</dd>
+        {% else %}
+            <dt>Результат</dt>
+            <dd>ещё не рассчитан</dd>
+        {% endif %}
+    </dl>
+
+    <div class="form-actions">
+        {% if ride.status == "active" %}
+            <a class="button" href="{% url 'velotrack:ride_update' ride.pk %}">
+                Изменить поездку
+            </a>
+
+            <form method="post"
+                  action="{% url 'velotrack:ride_cancel' ride.pk %}"
+                  class="inline-form">
+                {% csrf_token %}
+                <button class="link-button" type="submit">
+                    Отменить поездку
+                </button>
+            </form>
+        {% endif %}
+
+        <a class="link-more" href="{% url 'velotrack:my_rides' %}">
+            ← К моим поездкам
+        </a>
+    </div>
+</section>
+{% endblock %}

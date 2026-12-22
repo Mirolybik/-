@@ -1,0 +1,41 @@
+{% extends "velotrack/base.html" %}
+
+{% block title %}Регистрация — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / Регистрация
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="panel auth-panel">
+    <h1>Регистрация в VeloTrack</h1>
+
+    <form method="post" class="auth-form">
+        {% csrf_token %}
+
+        {% for field in form %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}
+                <p class="hint">{{ field.help_text|safe }}</p>
+            {% endif %}
+            {% for error in field.errors %}
+                <p class="form-error">{{ error }}</p>
+            {% endfor %}
+        {% endfor %}
+
+        {% for error in form.non_field_errors %}
+            <p class="form-error">{{ error }}</p>
+        {% endfor %}
+
+        <button class="button" type="submit">Зарегистрироваться</button>
+    </form>
+
+    <p class="hint auth-links">
+        Уже есть аккаунт?
+        <a href="{% url 'users:login' %}">Войти</a>
+    </p>
+</section>
+{% endblock %}

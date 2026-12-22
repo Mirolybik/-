@@ -1101,7 +1101,7 @@ class JsonFilesStillValidTest(TestCase):
 
 class AuthPageTest(BaseDataTestCase):
     def test_login_page_is_available(self):
-        response = self.client.get(reverse("login"))
+        response = self.client.get(reverse("users:login"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Вход в VeloTrack")
         self.assertContains(response, 'name="username"')
@@ -1116,7 +1116,7 @@ class AuthPageTest(BaseDataTestCase):
         )
         response = self.client.get(reverse("velotrack:index"))
         self.assertContains(response, "web_user")
-        logout = self.client.post(reverse("logout"))
+        logout = self.client.post(reverse("users:logout"))
         self.assertEqual(logout.status_code, 302)
         response = self.client.get(reverse("velotrack:index"))
         self.assertContains(response, "Вход")
@@ -1166,3 +1166,383 @@ class ManagementCommandTest(BaseDataTestCase):
             self.assertTrue(
                 Route.objects.exclude(slug="").count() == 2
             )
+
+
+class UserModelTest(TestCase):
+    def test_auth_user_model_is_custom(self):
+        self.assertEqual(settings.AUTH_USER_MODEL, "users.User")
+
+    def test_user_str_prefers_display_name(self):
+        user = get_user_model().objects.create_user(
+            username="rider", password="secret123", name="Райдер"
+        )
+        self.assertEqual(str(user), "Райдер")
+
+        unnamed = get_user_model().objects.create_user(
+            username="no_name", password="secret123"
+        )
+        self.assertEqual(str(unnamed), "no_name")
+
+
+class RegistrationTest(TestCase):
+    def test_register_page_is_available(self):
+        response = self.client.get(reverse("users:register"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "registration/register.html")
+        for field in ("username", "name", "email", "password1", "password2"):
+            self.assertContains(response, f'name="{field}"')
+
+    def test_register_creates_user_with_hashed_password(self):
+        response = self.client.post(
+            reverse("users:register"),
+            {
+                "username": "new_rider",
+                "name": "Новый Райдер",
+                "email": "new@example.com",
+                "password1": "VerySecret123!",
+                "password2": "VerySecret123!",
+            },
+        )
+        self.assertRedirects(response, reverse("users:register_done"))
+        user = get_user_model().objects.get(username="new_rider")
+        self.assertEqual(user.name, "Новый Райдер")
+        self.assertEqual(user.email, "new@example.com")
+        self.assertTrue(user.check_password("VerySecret123!"))
+        self.assertNotEqual(user.password, "VerySecret123!")
+
+    def test_register_rejects_duplicate_username(self):
+        get_user_model().objects.create_user(
+            username="taken", password="secret123", email="taken@example.com"
+        )
+        response = self.client.post(
+            reverse("users:register"),
+            {
+                "username": "taken",
+                "name": "Второй",
+                "email": "second@example.com",
+                "password1": "VerySecret123!",
+                "password2": "VerySecret123!",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(get_user_model().objects.filter(username="taken").count(), 1)
+
+    def test_register_requires_email(self):
+        response = self.client.post(
+            reverse("users:register"),
+            {
+                "username": "no_mail",
+                "name": "Без почты",
+                "email": "",
+                "password1": "VerySecret123!",
+                "password2": "VerySecret123!",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(
+            get_user_model().objects.filter(username="no_mail").exists()
+        )
+
+
+class ProfileTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(
+            username="profile_user",
+            password="secret123",
+            name="Старое Имя",
+            email="old@example.com",
+        )
+
+    def test_profile_requires_login(self):
+        url = reverse("users:profile")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("users:login"), response["Location"])
+
+    def test_profile_shows_and_updates_current_user(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("users:profile"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "profile_user")
+        self.assertContains(response, "Старое Имя")
+
+        response = self.client.post(
+            reverse("users:profile"),
+            {"name": "Новое Имя", "email": "new@example.com"},
+        )
+        self.assertRedirects(response, reverse("users:profile"))
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.name, "Новое Имя")
+        self.assertEqual(self.user.email, "new@example.com")
+
+    def test_profile_cannot_change_username(self):
+        self.client.force_login(self.user)
+        self.client.post(
+            reverse("users:profile"),
+            {
+                "username": "hacked",
+                "name": "Имя",
+                "email": "mail@example.com",
+            },
+        )
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "profile_user")
+
+
+class PasswordChangeTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(
+            username="pass_user", password="oldSecret123!"
+        )
+
+    def test_password_change_requires_login(self):
+        response = self.client.get(reverse("users:password_change"))
+        self.assertEqual(response.status_code, 302)
+
+    def test_password_change_updates_password(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("users:password_change"),
+            {
+                "old_password": "oldSecret123!",
+                "new_password1": "newSecret456!",
+                "new_password2": "newSecret456!",
+            },
+        )
+        self.assertRedirects(response, reverse("users:password_change_done"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("newSecret456!"))
+
+
+class PasswordResetTest(TestCase):
+    def test_filebased_email_backend_is_configured(self):
+        # Во время тестов Django подменяет MAILERS на locmem, поэтому
+        # проверяем исходный модуль настроек проекта.
+        from velotrack_project import settings as project_settings
+
+        config = project_settings.MAILERS["default"]
+        self.assertEqual(
+            config["BACKEND"],
+            "django.core.mail.backends.filebased.EmailBackend",
+        )
+        self.assertEqual(
+            Path(config["OPTIONS"]["file_path"]),
+            Path(project_settings.BASE_DIR) / "sent_emails",
+        )
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(
+            username="reset_user",
+            password="secret123",
+            email="reset@example.com",
+        )
+
+    def test_reset_page_is_available(self):
+        response = self.client.get(reverse("users:password_reset"))
+        self.assertEqual(response.status_code, 200)
+
+    def test_reset_sends_email_with_confirm_link(self):
+        from django.core import mail
+
+        mail.outbox = []
+        with override_settings(
+            MAILERS={
+                "default": {
+                    "BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+                },
+            },
+        ):
+            response = self.client.post(
+                reverse("users:password_reset"),
+                {"email": self.user.email},
+            )
+        self.assertRedirects(response, reverse("users:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertIn("Восстановление пароля", message.subject)
+        self.assertIn(
+            "http://testserver/accounts/password-reset/", message.body
+        )
+        self.assertIn("reset@example.com", message.to)
+
+
+class RideAccessControlTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.route = Route.objects.create(
+            title="Тестовый маршрут",
+            distance_km=Decimal("10.00"),
+            elevation_gain_m=10,
+            surface=Route.Surface.ASPHALT,
+        )
+        User = get_user_model()
+        cls.owner = User.objects.create_user(
+            username="owner", password="secret123", name="Владелец"
+        )
+        cls.other = User.objects.create_user(
+            username="other", password="secret123", name="Другой"
+        )
+        cls.manager = User.objects.create_user(
+            username="manager", password="secret123", name="Менеджер"
+        )
+        from django.contrib.auth.models import Group
+
+        cls.manager.groups.add(Group.objects.get(name="Менеджеры поездок"))
+        cls.ride = Ride.objects.create(
+            route=cls.route,
+            rider="Поездка владельца",
+            date=date(2027, 11, 1),
+            duration_min=40,
+            created_by=cls.owner,
+        )
+
+    def test_anonymous_cannot_open_ride_pages(self):
+        urls = [
+            reverse("velotrack:my_rides"),
+            reverse("velotrack:ride_detail", args=[self.ride.pk]),
+            reverse("velotrack:ride_create"),
+            reverse("velotrack:ride_update", args=[self.ride.pk]),
+            reverse("velotrack:ride_cancel", args=[self.ride.pk]),
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn(reverse("users:login"), response["Location"])
+
+    def test_owner_can_open_and_edit_own_ride(self):
+        self.client.force_login(self.owner)
+        self.assertEqual(
+            self.client.get(reverse("velotrack:my_rides")).status_code, 200
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("velotrack:ride_detail", args=[self.ride.pk])
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("velotrack:ride_update", args=[self.ride.pk])
+            ).status_code,
+            200,
+        )
+
+    def test_owner_can_cancel_only_own_ride(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("velotrack:ride_cancel", args=[self.ride.pk])
+        )
+        self.assertRedirects(response, reverse("velotrack:my_rides"))
+        self.ride.refresh_from_db()
+        self.assertEqual(self.ride.status, Ride.Status.CANCELLED)
+
+    def test_other_user_gets_404_for_foreign_ride(self):
+        self.client.force_login(self.other)
+        for url in (
+            reverse("velotrack:ride_detail", args=[self.ride.pk]),
+            reverse("velotrack:ride_update", args=[self.ride.pk]),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.assertEqual(
+            self.client.post(
+                reverse("velotrack:ride_cancel", args=[self.ride.pk])
+            ).status_code,
+            404,
+        )
+
+        response = self.client.get(reverse("velotrack:my_rides"))
+        self.assertNotContains(response, "Поездка владельца")
+
+    def test_manager_with_group_can_manage_foreign_ride(self):
+        self.client.force_login(self.manager)
+        self.assertTrue(self.manager.has_perm("velotrack.change_ride"))
+        self.assertTrue(self.manager.has_perm("velotrack.cancel_ride"))
+        self.assertEqual(
+            self.client.get(
+                reverse("velotrack:ride_detail", args=[self.ride.pk])
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("velotrack:ride_update", args=[self.ride.pk])
+            ).status_code,
+            200,
+        )
+        response = self.client.post(
+            reverse("velotrack:ride_cancel", args=[self.ride.pk])
+        )
+        self.assertRedirects(response, reverse("velotrack:my_rides"))
+        self.ride.refresh_from_db()
+        self.assertEqual(self.ride.status, Ride.Status.CANCELLED)
+
+    def test_create_assigns_current_user_as_owner(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("velotrack:ride_create"),
+            {
+                "route": self.route.pk,
+                "rider": "Новая поездка",
+                "date": "2027-11-02",
+                "duration_min": 30,
+                "created_by": self.other.pk,
+            },
+        )
+        self.assertRedirects(response, reverse("velotrack:my_rides"))
+        ride = Ride.objects.get(rider="Новая поездка")
+        self.assertEqual(ride.created_by, self.owner)
+
+    def test_create_rejects_duplicate_active_ride(self):
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse("velotrack:ride_create"),
+            {
+                "route": self.route.pk,
+                "rider": "Дубль",
+                "date": self.ride.date.isoformat(),
+                "duration_min": 30,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "уже есть активная поездка")
+        self.assertFalse(Ride.objects.filter(rider="Дубль").exists())
+
+    def test_cancel_requires_post(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(
+            reverse("velotrack:ride_cancel", args=[self.ride.pk])
+        )
+        self.assertEqual(response.status_code, 405)
+        self.ride.refresh_from_db()
+        self.assertEqual(self.ride.status, Ride.Status.ACTIVE)
+
+
+class ManagerGroupMigrationTest(TestCase):
+    def test_manager_group_has_ride_permissions(self):
+        from django.contrib.auth.models import Group, Permission
+
+        group = Group.objects.get(name="Менеджеры поездок")
+        self.assertEqual(
+            set(group.permissions.values_list("codename", flat=True)),
+            {"view_ride", "change_ride", "cancel_ride"},
+        )
+        self.assertTrue(
+            Permission.objects.filter(
+                content_type__app_label="velotrack",
+                codename="cancel_ride",
+            ).exists()
+        )
+
+
+class CustomUserAdminTest(TestCase):
+    def test_custom_user_is_registered_in_admin(self):
+        from django.contrib import admin
+        from users.models import User
+
+        self.assertTrue(admin.site.is_registered(User))

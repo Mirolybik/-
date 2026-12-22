@@ -8,17 +8,42 @@ import logging
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db import connection
 from django.db.models import Avg, Count, F
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
-from django.views.generic import DetailView, ListView, TemplateView, View
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse_lazy
+from django.views.generic import (
+    CreateView,
+    DetailView,
+    ListView,
+    TemplateView,
+    UpdateView,
+    View,
+)
 
+from .forms import RideForm
 from .models import Ride, Route
 from .services import DashboardService, ResultService, RideService
 
 logger = logging.getLogger(__name__)
+
+
+def can_change_any_ride(user) -> bool:
+    """Может ли пользователь редактировать любые поездки."""
+    return user.is_authenticated and (
+        user.is_superuser or user.has_perm("velotrack.change_ride")
+    )
+
+
+def can_cancel_any_ride(user) -> bool:
+    """Может ли пользователь отменять любые поездки."""
+    return user.is_authenticated and (
+        user.is_superuser or user.has_perm("velotrack.cancel_ride")
+    )
 
 
 class SafePaginationMixin:
@@ -340,6 +365,116 @@ class RideListView(SafePaginationMixin, ListView):
             "ordering_choices": self._ordering_choices(),
         })
         return context
+
+
+class MyRideListView(LoginRequiredMixin, RideListView):
+    """Список поездок текущего пользователя."""
+
+    page_title = "Мои поездки"
+
+    def get_queryset(self):
+        return super().get_queryset().filter(created_by=self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = self.page_title
+        context["my_rides"] = True
+        return context
+
+
+class RideDetailView(LoginRequiredMixin, DetailView):
+    """Карточка поездки, доступная владельцу или менеджеру."""
+
+    model = Ride
+    template_name = "velotrack/ride_detail.html"
+    context_object_name = "ride"
+
+    def get_queryset(self):
+        queryset = Ride.objects.select_related(
+            "route", "result", "created_by"
+        )
+        if can_change_any_ride(self.request.user):
+            return queryset
+        return queryset.filter(created_by=self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["result"] = getattr(self.object, "result", None)
+        return context
+
+
+class RideCreateView(LoginRequiredMixin, CreateView):
+    """Создание поездки с автоматическим назначением владельца."""
+
+    model = Ride
+    form_class = RideForm
+    template_name = "velotrack/ride_form.html"
+    success_url = reverse_lazy("velotrack:my_rides")
+
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        conflict = Ride.objects.active().filter(
+            route=form.instance.route,
+            date=form.instance.date,
+        )
+        if conflict.exists():
+            form.add_error(
+                None,
+                "На этот маршрут и дату уже есть активная поездка.",
+            )
+            return self.form_invalid(form)
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["form_title"] = "Новая поездка"
+        return context
+
+
+class RideUpdateView(LoginRequiredMixin, UpdateView):
+    """Редактирование своей поездки."""
+
+    model = Ride
+    form_class = RideForm
+    template_name = "velotrack/ride_form.html"
+    success_url = reverse_lazy("velotrack:my_rides")
+
+    def get_queryset(self):
+        queryset = Ride.objects.active()
+        if can_change_any_ride(self.request.user):
+            return queryset
+        return queryset.filter(created_by=self.request.user)
+
+    def form_valid(self, form):
+        conflict = Ride.objects.active().filter(
+            route=form.instance.route,
+            date=form.instance.date,
+        ).exclude(pk=self.object.pk)
+        if conflict.exists():
+            form.add_error(
+                None,
+                "На этот маршрут и дату уже есть активная поездка.",
+            )
+            return self.form_invalid(form)
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["form_title"] = "Редактирование поездки"
+        return context
+
+
+class RideCancelView(LoginRequiredMixin, View):
+    """Отмена поездки изменением статуса, без удаления записи."""
+
+    def post(self, request, pk):
+        queryset = Ride.objects.active()
+        if not can_cancel_any_ride(request.user):
+            queryset = queryset.filter(created_by=request.user)
+        ride = get_object_or_404(queryset, pk=pk)
+        ride.cancel()
+        messages.success(request, "Поездка отменена.")
+        return redirect("velotrack:my_rides")
 
 
 class BestResultView(RecordContextMixin, TemplateView):

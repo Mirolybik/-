@@ -1,0 +1,42 @@
+{% extends "velotrack/base.html" %}
+
+{% block title %}Мой профиль — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / Профиль
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="panel auth-panel">
+    <h1>Мой профиль</h1>
+
+    <div class="profile-row">
+        <span class="profile-label">Логин</span>
+        <input type="text" value="{{ object.username }}" readonly>
+    </div>
+
+    <form method="post" class="auth-form">
+        {% csrf_token %}
+
+        {% for field in form %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% for error in field.errors %}
+                <p class="form-error">{{ error }}</p>
+            {% endfor %}
+        {% endfor %}
+
+        {% for error in form.non_field_errors %}
+            <p class="form-error">{{ error }}</p>
+        {% endfor %}
+
+        <button class="button" type="submit">Сохранить изменения</button>
+    </form>
+
+    <p class="hint auth-links">
+        <a href="{% url 'users:password_change' %}">Сменить пароль</a>
+    </p>
+</section>
+{% endblock %}

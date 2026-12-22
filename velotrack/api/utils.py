@@ -90,11 +90,10 @@ class RecordPermissions:
 
     @staticmethod
     def can_modify_ride(user, ride) -> bool:
-        """Владелец поездки или staff. Импортированные поездки без владельца
-        может изменять любой аутентифицированный пользователь."""
+        """Владелец поездки, staff или менеджер с правом изменения."""
         return (
             user.is_staff
-            or ride.created_by_id is None
+            or user.has_perm("velotrack.change_ride")
             or ride.created_by_id == user.pk
         )
 

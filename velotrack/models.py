@@ -219,9 +219,22 @@ class Ride(models.Model):
                 name="ride_duration_positive",
             ),
         ]
+        permissions = [
+            ("cancel_ride", "Может отменять любые поездки"),
+        ]
 
     def __str__(self) -> str:
         return f"Поездка #{self.pk} — {self.rider} ({self.date})"
+
+    def get_absolute_url(self) -> str:
+        return reverse("velotrack:ride_detail", kwargs={"pk": self.pk})
+
+    def cancel(self):
+        """Отменяет поездку изменением статуса, не удаляя запись."""
+        if self.status != RideStatus.CANCELLED:
+            self.status = RideStatus.CANCELLED
+            self.save(update_fields=["status", "updated_at"])
+        return self.status
 
 
 class Result(models.Model):

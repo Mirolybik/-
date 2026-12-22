@@ -1,0 +1,19 @@
+{% extends "velotrack/base.html" %}
+
+{% block title %}Регистрация завершена — VeloTrack{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="breadcrumbs">
+    <a href="{% url 'velotrack:index' %}">Главная</a> / Регистрация
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="panel auth-panel">
+    <h1>Регистрация завершена</h1>
+    <p>Учётная запись создана. Теперь можно войти в систему.</p>
+    <p>
+        <a class="button" href="{% url 'users:login' %}">Перейти ко входу</a>
+    </p>
+</section>
+{% endblock %}
