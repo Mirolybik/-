@@ -11,7 +11,7 @@ from django.db.models import Avg, Count, Max, Q, Sum
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .models import Result, Ride, Route
+from ..models import Result, Ride, Route
 
 
 def basic_auth(username: str, password: str) -> str:
@@ -388,7 +388,7 @@ class OrmOperationsTest(BaseDataTestCase):
         )
 
     def test_dashboard_service_uses_aggregate(self):
-        from .services import DashboardService
+        from ..services import DashboardService
 
         stats = DashboardService.stats()
         self.assertEqual(stats["routes_count"], 2)
@@ -561,7 +561,7 @@ class DashboardStatusStatsTest(BaseDataTestCase):
         )
 
     def test_status_stats_aggregate(self):
-        from .services import DashboardService
+        from ..services import DashboardService
 
         stats = DashboardService.status_stats()
         self.assertEqual(stats["active_count"], 0)
@@ -612,7 +612,7 @@ class AdminConfigurationTest(BaseDataTestCase):
     def test_admin_options_and_inlines(self):
         from django.contrib import admin as django_admin
 
-        from .admin import RideAdmin, RideInline, RouteAdmin
+        from ..admin import RideAdmin, RideInline, RouteAdmin
 
         for model in (Route, Ride, Result):
             self.assertTrue(django_admin.site.is_registered(model))

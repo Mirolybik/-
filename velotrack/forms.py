@@ -34,3 +34,21 @@ class RideForm(forms.ModelForm):
                 "Дата поездки не может быть в прошлом."
             )
         return day
+
+    def clean(self):
+        """Проверяет, что на маршрут и дату нет другой активной поездки."""
+        cleaned_data = super().clean()
+        route = cleaned_data.get("route")
+        day = cleaned_data.get("date")
+
+        if route and day:
+            conflicts = Ride.objects.active().filter(route=route, date=day)
+            # При редактировании текущая запись не является конфликтом.
+            if self.instance.pk:
+                conflicts = conflicts.exclude(pk=self.instance.pk)
+            if conflicts.exists():
+                raise forms.ValidationError(
+                    "На этот маршрут и дату уже есть активная поездка."
+                )
+
+        return cleaned_data

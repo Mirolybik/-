@@ -49,6 +49,8 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 │   ├── run.sh               # запуск CLI
 │   └── README.md            # документация CLI
 ├── manage.py
+├── conftest.py              # общие pytest-фикстуры пользователей, маршрута, поездок
+├── pytest.ini               # настройки pytest и pytest-django
 ├── templates/               # проектные шаблоны регистрации и паролей
 ├── velotrack_project/       # настройки Django, корневые URL
 ├── users/
@@ -57,12 +59,13 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 │   ├── views.py             # регистрация и профиль
 │   ├── urls.py              # вход, выход, пароли, регистрация
 │   ├── admin.py             # CustomUserAdmin и inline поездок
-│   └── context_processors.py# признак is_manager для шаблонов
+│   ├── context_processors.py# признак is_manager для шаблонов
+│   └── tests/               # тесты моделей, форм, маршрутов и представлений users
 ├── velotrack/
 │   ├── models.py            # Route, Ride, Result, статусы и QuerySet-менеджеры
 │   ├── calculations.py      # RideCalculator
 │   ├── services.py          # ResultService, RideService, DashboardService
-│   ├── forms.py             # RideForm
+│   ├── forms.py             # RideForm с проверкой занятости маршрута
 │   ├── context_processors.py# общие данные для всех шаблонов
 │   ├── utils.py             # транслитерация slug
 │   ├── debug.py             # условие показа Debug Toolbar
@@ -79,6 +82,7 @@ PostgreSQL в production). JSON-файлы сохранены для CLI и об
 │   │   └── urls.py
 │   ├── management/commands/ # import_json, export_json
 │   ├── migrations/          # схема БД + импорт JSON
+│   ├── tests/               # тесты моделей, менеджеров, форм, URL и представлений
 │   ├── templates/
 │   └── static/
 ├── deploy/                  # Gunicorn, Nginx, systemd
@@ -455,16 +459,35 @@ curl -u admin:password -X POST http://127.0.0.1:8000/api/v1/rides/ \
 
 ## Тесты
 
+Автоматизированные тесты Django-проекта организованы по приложениям:
+`velotrack/tests/` (модели, менеджеры, формы, URL, представления и доступ),
+`users/tests/` (пользовательская модель, формы, регистрация, вход, профиль),
+`cli/tests/` (бизнес-логика CLI). Общие фикстуры `user`, `another_user`,
+`route`, `ride`, `cancelled_ride`, `completed_ride`, `another_users_ride` и
+`authenticated_client` находятся в корневом `conftest.py`. Тесты используют
+отдельную тестовую БД SQLite и не изменяют `db.sqlite3`.
+
 ```bash
 .venv/bin/python manage.py check
 .venv/bin/python manage.py makemigrations --check --dry-run
-.venv/bin/python manage.py test velotrack # только тесты Django
 .venv/bin/python -m pytest -v             # все тесты: Django + CLI
+.venv/bin/python -m pytest users/tests/   # пользовательская подсистема
+.venv/bin/python -m pytest velotrack/tests/test_forms.py
+.venv/bin/python -m pytest -k "another_users"  # фильтр по имени теста
+.venv/bin/python -m pytest --lf           # только упавшие в прошлом запуске
+.venv/bin/python -m pytest -x             # остановиться на первой ошибке
+.venv/bin/python -m pytest --collect-only # проверить обнаружение тестов
 .venv/bin/python -m flake8 . --extend-exclude=.venv
+
+# Django TestCase-тесты (legacy-набор) также запускаются штатным runner'ом:
+.venv/bin/python manage.py test velotrack
 
 cd cli
 .venv/bin/python -m pytest -q             # только бизнес-логика CLI
 ```
+
+На момент ПР15 полный запуск `pytest` собирает 225 тестов (включая 9 тестов
+CLI) и завершается успешно; `flake8` замечаний не выдаёт.
 
 ## Деплой
 
